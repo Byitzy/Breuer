@@ -254,8 +254,9 @@ function Composer({ familyId, onPosted }: { familyId: string; onPosted: (p: Post
         )}
         <ErrorText>{error}</ErrorText>
         <div className="flex items-center justify-between gap-2">
-          <label className="inline-flex min-h-11 cursor-pointer items-center rounded-xl px-3 font-medium text-muted hover:bg-accent-soft hover:text-ink">
-            📷 {t("photo")}
+          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 font-medium text-muted hover:bg-accent-soft hover:text-ink">
+            <CameraIcon />
+            {t("photo")}
             <input
               ref={fileInput}
               type="file"
@@ -270,5 +271,14 @@ function Composer({ familyId, onPosted }: { familyId: string; onPosted: (p: Post
         </div>
       </form>
     </Card>
+  );
+}
+
+function CameraIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" />
+      <circle cx="12" cy="13.5" r="3.5" />
+    </svg>
   );
 }

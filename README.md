@@ -23,7 +23,10 @@ backend. Web: https://breuer.centre
 
 ## Tests
 
+Every push runs these on GitHub (`.github/workflows/ci.yml`).
+
 ```bash
+python3 scripts/check-no-emoji.py                # no emojis anywhere (strict rule)
 cd supabase/tests && npm install && npm test   # security rules (16 checks)
 cd web && npm test                               # web unit tests
 cd android && ./gradlew testDebugUnitTest        # Android unit tests
