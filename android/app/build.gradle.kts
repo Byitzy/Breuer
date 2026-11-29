@@ -14,14 +14,14 @@ val localProps = Properties().apply {
 fun String.asBuildConfigString(): String = "\"" + replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 android {
-    namespace = "centre.breuer.app"
+    namespace = "center.breuer.app"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "centre.breuer.app"
+        applicationId = "center.breuer.app"
         minSdk = 26
         targetSdk = 37
         versionCode = 1

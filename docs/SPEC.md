@@ -6,7 +6,7 @@ backend contract is `supabase/migrations/*.sql`; the clients never bypass it.
 
 ## Identity
 
-- Domain: **breuer.centre** (web app). App id on iOS and Android: `centre.breuer.app`.
+- Domain: **breuer.center** (web app). App id on iOS and Android: `center.breuer.app`.
 
 ## Languages
 

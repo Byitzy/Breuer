@@ -2,7 +2,7 @@
 name: Breuer
 
 options:
-  bundleIdPrefix: centre.breuer
+  bundleIdPrefix: center.breuer
   deploymentTarget:
     iOS: "17.0"
   createIntermediateGroups: true
@@ -34,7 +34,7 @@ targets:
       Release: Breuer.xcconfig
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: centre.breuer.app
+        PRODUCT_BUNDLE_IDENTIFIER: center.breuer.app
         PRODUCT_NAME: Breuer
         INFOPLIST_FILE: Breuer/Info.plist
         GENERATE_INFOPLIST_FILE: NO
@@ -57,7 +57,7 @@ targets:
       - target: Breuer
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: centre.breuer.app.tests
+        PRODUCT_BUNDLE_IDENTIFIER: center.breuer.app.tests
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_STRICT_CONCURRENCY: complete
 

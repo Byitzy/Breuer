@@ -7,7 +7,7 @@ Native SwiftUI client for Breuer. It implements the screens in
 - Swift 6 (strict concurrency), SwiftUI, Observation, async/await
 - iOS 17.0+, iPhone and iPad
 - [supabase-swift](https://github.com/supabase/supabase-swift) pinned to **2.55.6**
-- Bundle id `centre.breuer.app`
+- Bundle id `center.breuer.app`
 - English and Yiddish (`yi`, right-to-left) through String Catalogs
 
 ## Requirements

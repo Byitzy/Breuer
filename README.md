@@ -2,7 +2,7 @@
 
 A private app for our family — feed, calendar, members — in English and
 Yiddish, built three times, fully native on each platform, on one shared
-backend. Web: https://breuer.centre
+backend. Web: https://breuer.center
 
 | Folder | What | Stack |
 |---|---|---|

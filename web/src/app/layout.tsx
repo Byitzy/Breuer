@@ -6,7 +6,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Breuer",
   description: "Our family, in one place.",
-  metadataBase: new URL("https://breuer.centre"),
+  metadataBase: new URL("https://breuer.center"),
 };
 
 export const viewport: Viewport = {

@@ -49,7 +49,7 @@ Or open the `android/` folder in Android Studio and press Run.
 ## What is where
 
 ```
-app/src/main/java/centre/breuer/app/
+app/src/main/java/center/breuer/app/
   BreuerApplication.kt     app container (Supabase client, repository, DataStore)
   MainActivity.kt          the single activity (AppCompatActivity for per-app language)
   data/                    models, Repository (all Supabase calls), DataStore prefs,
