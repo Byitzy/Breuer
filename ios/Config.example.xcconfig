@@ -1,0 +1,12 @@
+// Copy this file to Config.xcconfig (which is gitignored) and fill in your values.
+//
+//   cp Config.example.xcconfig Config.xcconfig
+//
+// Both values come from the Supabase dashboard: Project Settings -> API.
+//
+// IMPORTANT: in .xcconfig files `//` starts a comment, so a plain
+// "https://..." would be cut off after "https:". Write the URL as
+// https:/$()/your-project.supabase.co  ($() expands to nothing).
+
+SUPABASE_URL = https:/$()/your-project-ref.supabase.co
+SUPABASE_ANON_KEY = your-publishable-anon-key

@@ -73,7 +73,7 @@ signed URL (1 hour).
    **Calendar tab**
    - Upcoming events (`starts_at >= start of today`) ascending, grouped by day.
    - Each day header shows the Gregorian date **and the Hebrew date**
-     (e.g. "Sunday, December 6 · 25 Kislev 5787"), using the platform's built-in
+     (e.g. "Saturday, December 5 · 25 Kislev 5787"), using the platform's built-in
      Hebrew calendar: iOS `Calendar(identifier: .hebrew)`, Android
      `android.icu.util.HebrewCalendar`, web `Intl.DateTimeFormat('en-u-ca-hebrew')`.
    - "New event" (hidden for `child`): title, all-day toggle, start, optional end,

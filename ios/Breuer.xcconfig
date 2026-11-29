@@ -1,0 +1,9 @@
+// Committed base build settings for the Breuer app target.
+// Real values live in Config.xcconfig (gitignored); see Config.example.xcconfig.
+// `#include?` is optional, so the project still generates and builds without it
+// (the app then shows a "missing configuration" screen).
+
+SUPABASE_URL =
+SUPABASE_ANON_KEY =
+
+#include? "Config.xcconfig"

@@ -1,0 +1,112 @@
+import SwiftUI
+
+/// Feed / Calendar / Family tabs for the selected family, with a family
+/// switcher in the toolbar when the user belongs to more than one family.
+struct MainTabView: View {
+    @Environment(AppModel.self) private var app
+
+    private enum MainTab: Hashable { case feed, calendar, family }
+    @State private var selection: MainTab = .feed
+    @State private var isAddingFamily = false
+
+    var body: some View {
+        Group {
+            if let membership = app.currentMembership {
+                tabs(for: membership)
+                    // New identity per family (and role) so each tab's model is
+                    // rebuilt when the family changes.
+                    .id("\(membership.family.id.uuidString)-\(membership.role.rawValue)")
+            } else {
+                ProgressView()
+            }
+        }
+        .sheet(isPresented: $isAddingFamily) {
+            NavigationStack {
+                OnboardingView(isAddingFamily: true)
+            }
+        }
+    }
+
+    private func tabs(for membership: Membership) -> some View {
+        TabView(selection: $selection) {
+            NavigationStack {
+                FeedView(model: FeedModel(
+                    repository: app.repository,
+                    familyId: membership.family.id,
+                    currentUserId: app.userId,
+                    role: membership.role
+                ))
+                .navigationTitle(membership.family.name)
+                .toolbar { switcherItem }
+            }
+            .tabItem { Label("tabs.feed", systemImage: "text.bubble") }
+            .tag(MainTab.feed)
+
+            NavigationStack {
+                CalendarView(model: CalendarModel(
+                    repository: app.repository,
+                    familyId: membership.family.id,
+                    currentUserId: app.userId,
+                    role: membership.role
+                ))
+                .navigationTitle("tabs.calendar")
+                .toolbar { switcherItem }
+            }
+            .tabItem { Label("tabs.calendar", systemImage: "calendar") }
+            .tag(MainTab.calendar)
+
+            NavigationStack {
+                FamilyView(
+                    model: FamilyModel(
+                        repository: app.repository,
+                        familyId: membership.family.id,
+                        role: membership.role
+                    ),
+                    onAddFamily: { isAddingFamily = true }
+                )
+                .navigationTitle("tabs.family")
+                .toolbar { switcherItem }
+            }
+            .tabItem { Label("tabs.family", systemImage: "person.3") }
+            .tag(MainTab.family)
+        }
+    }
+
+    private var switcherItem: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            if app.memberships.count > 1 {
+                FamilySwitcherMenu(onAddFamily: { isAddingFamily = true })
+            }
+        }
+    }
+}
+
+/// Menu listing the user's families, plus "Add family".
+struct FamilySwitcherMenu: View {
+    @Environment(AppModel.self) private var app
+    let onAddFamily: () -> Void
+
+    var body: some View {
+        Menu {
+            Picker("switcher.picker", selection: selection) {
+                ForEach(app.memberships) { membership in
+                    Text(membership.family.name).tag(Optional(membership.family.id))
+                }
+            }
+            Divider()
+            Button(action: onAddFamily) {
+                Label("switcher.add", systemImage: "plus")
+            }
+        } label: {
+            Label("switcher.label", systemImage: "person.2.circle")
+        }
+        .accessibilityHint(Text("switcher.hint"))
+    }
+
+    private var selection: Binding<UUID?> {
+        Binding(
+            get: { app.currentFamily?.id },
+            set: { app.selectFamily($0) }
+        )
+    }
+}
