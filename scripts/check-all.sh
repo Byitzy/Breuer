@@ -22,6 +22,9 @@ echo "None found."
 step "Database security rules"
 (cd supabase/tests && { [ -d node_modules ] || npm install --silent; } && npm test --silent)
 
+step "Email templates"
+node --experimental-strip-types --no-warnings supabase/tests/email-templates.test.ts
+
 step "Web"
 (cd web && { [ -d node_modules ] || npm ci --silent; } \
   && npm test --silent \

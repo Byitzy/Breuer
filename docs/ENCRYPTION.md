@@ -16,6 +16,26 @@ Status: proposed, for review before building.
 | Joint events (e.g. a wedding) | Admins of two families link them to a scheduled event. Members of either family add themselves. The event has its own combined feed, chat, schedule and photos. Afterwards the families stay separate. |
 | Roles | Unchanged: admin, adult, child. |
 
+## "Who I'm on good terms with"
+
+A private tracker each person keeps about their standing with relatives (the
+family's inside joke: in a big family it is easy to forget the current fights).
+
+- **Off by default.** A family admin turns it on for the family.
+- **Each entry:** the other person, a status (for example great terms / fine /
+  cool / not talking / it's complicated), an optional note, and since when.
+- **Visibility, chosen per entry by its author:**
+  | Choice | Who can read it | Encrypted to |
+  |---|---|---|
+  | Only me | the author | the author's own devices (their personal backup key) |
+  | Me and them | the author and that person | an MLS group of the two people's devices |
+  | Whole family | everyone in the family | the family's MLS group |
+  | People I'm on good terms with | everyone the author has marked "good" | an MLS group the author's devices keep in step with that list |
+- The server never sees statuses, notes or who is on whose list; it stores
+  only ciphertext and the chosen audience group.
+- Nobody is notified when an entry about them is created or changed, unless
+  the author chose a visibility that includes them.
+
 ## Building blocks
 
 - **MLS (Messaging Layer Security, RFC 9420)**, the IETF standard for end-to-end
@@ -143,6 +163,7 @@ see content.
    plaintext feed).
 5. **Chats**: one-on-one and group, iOS and Android.
 6. **Joint events**: linking, self-join, schedule, combined feed/chat/photos.
+6b. **"Good terms" tracker**: admin switch, entries, per-entry visibility.
 7. **Push notifications.**
 8. **External security review** before real family use. Strongly recommended
    for anything calling itself end-to-end encrypted.

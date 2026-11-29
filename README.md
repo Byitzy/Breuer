@@ -11,6 +11,8 @@ backend. Web: https://breuer.center
 | [`android/`](android) | Android app | Kotlin + Jetpack Compose |
 | [`ios/`](ios) | iPhone/iPad app | Swift + SwiftUI |
 | [`docs/SPEC.md`](docs/SPEC.md) | What every client must do | — |
+| [`docs/ENCRYPTION.md`](docs/ENCRYPTION.md) | End-to-end encryption, messaging, joint events | — |
+| [`docs/EMAIL.md`](docs/EMAIL.md) | Email through Resend: setup and templates | — |
 
 ## Getting started
 
