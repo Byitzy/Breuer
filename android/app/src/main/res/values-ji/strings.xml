@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Yiddish strings, legacy "ji" code used by some Android versions. Must stay identical to values-yi/strings.xml (checked by scripts/check-all.sh). -->
+<resources>
+    <string name="action_back">צוריק</string>
+    <string name="action_cancel">באטל מאכן</string>
+    <string name="action_delete">אויסמעקן</string>
+    <string name="action_done">פארטיג</string>
+    <string name="action_edit">רעדאגירן</string>
+    <string name="action_ok">גוט</string>
+    <string name="action_save">היטן</string>
+    <string name="action_sign_out">ארויסגיין</string>
+    <string name="action_try_again">פרובירן נאכאמאל</string>
+
+    <string name="error_generic">עפעס איז נישט געלונגען. פרובירט נאכאמאל.</string>
+    <string name="error_network">מען האט נישט געקענט דערגרייכן דעם סערווער. קוקט איבער די אינטערנעט פארבינדונג און פרובירט נאכאמאל.</string>
+    <string name="load_failed_title">מען האט נישט געקענט לאדן אייער משפחה</string>
+    <string name="not_configured_title">App not configured</string>
+    <string name="not_configured_body">This build has no server settings. Add supabase.url and supabase.anonKey to local.properties and rebuild.</string>
+    <string name="unknown_member">משפחה מיטגליד</string>
+
+    <string name="sign_in_tagline">אונזער משפחה, צוזאמען אויף איין ארט.</string>
+    <string name="sign_in_email_label">אייער אימעיל אדרעס</string>
+    <string name="sign_in_send_code">שיקן קאוד</string>
+    <string name="sign_in_code_sent">מיר האבן אייך געשיקט אן אימעיל מיט א 6־ציפער קאוד.</string>
+    <string name="sign_in_code_instructions">שרייבט אריין דעם 6־ציפער קאוד וואס מיר האבן געשיקט צו %1$s</string>
+    <string name="sign_in_code_label">6־ציפער קאוד</string>
+    <string name="sign_in_verify">אריינגיין</string>
+    <string name="sign_in_resend">שיקן א נייעם קאוד</string>
+    <string name="sign_in_change_email">ניצן אן אנדער אימעיל</string>
+    <string name="sign_in_error_email">שרייבט אריין א גילטיגן אימעיל אדרעס.</string>
+    <string name="sign_in_error_send">מען האט נישט געקענט שיקן דעם קאוד. פרובירט נאכאמאל אין א מינוט.</string>
+    <string name="sign_in_error_code">דער קאוד האט נישט געארבעט. קוקט אים איבער, אדער בעט א נייעם.</string>
+    <string name="sign_in_error_code_length">דער קאוד האט 6 ציפערן.</string>
+
+    <string name="onboarding_title">ברוכים הבאים</string>
+    <string name="onboarding_add_family_title">צולייגן א משפחה</string>
+    <string name="onboarding_intro">שרייבט אריין אייער נאמען, און דערנאך עפנט א נייע משפחה אדער שליסט זיך אן מיט אן איינלאדונג־קאוד.</string>
+    <string name="onboarding_your_name">אייער נאמען</string>
+    <string name="onboarding_error_name">שרייבט אריין אייער נאמען.</string>
+    <string name="onboarding_create_title">עפענען א משפחה</string>
+    <string name="onboarding_create_body">איר וועט זיין דער פארוואלטער פון דער משפחה און קענען איינלאדן אלע אנדערע.</string>
+    <string name="onboarding_family_name">משפחה נאמען</string>
+    <string name="onboarding_create_action">עפענען משפחה</string>
+    <string name="onboarding_join_title">אנשליסן זיך מיט א קאוד</string>
+    <string name="onboarding_join_body">האט איר באקומען אן איינלאדונג־קאוד פון 8 אותיות פון א משפחה מיטגליד? שרייבט אים אריין דא.</string>
+    <string name="onboarding_code_label">איינלאדונג־קאוד</string>
+    <string name="onboarding_join_action">אנשליסן זיך</string>
+    <string name="onboarding_error_invite">דער איינלאדונג־קאוד איז נישט גילטיג אדער שוין אויסגעגאנגען.</string>
+
+    <string name="tab_feed">נייעס</string>
+    <string name="tab_calendar">קאלענדאר</string>
+    <string name="tab_family">משפחה</string>
+    <string name="switch_family">טוישן משפחה</string>
+    <string name="current_family">איצטיגע משפחה</string>
+    <string name="add_family">צולייגן א משפחה</string>
+
+    <string name="role_admin">פארוואלטער</string>
+    <string name="role_adult">דערוואקסענער</string>
+    <string name="role_child">קינד</string>
+
+    <string name="time_just_now">יעצט</string>
+    <string name="time_yesterday">נעכטן</string>
+    <plurals name="time_minutes_ago">
+        <item quantity="one">פאר %d מינוט</item>
+        <item quantity="other">פאר %d מינוט</item>
+    </plurals>
+    <plurals name="time_hours_ago">
+        <item quantity="one">פאר %d שעה</item>
+        <item quantity="other">פאר %d שעה</item>
+    </plurals>
+    <plurals name="time_days_ago">
+        <item quantity="one">פאר %d טאג</item>
+        <item quantity="other">פאר %d טעג</item>
+    </plurals>
+
+    <string name="feed_composer_placeholder">טיילט עפעס מיט דער משפחה</string>
+    <string name="feed_add_photo">צולייגן א בילד</string>
+    <string name="feed_change_photo">טוישן דאס בילד</string>
+    <string name="feed_remove_photo">אראפנעמען דאס בילד</string>
+    <string name="feed_selected_photo">אויסגעקליבענע בילד</string>
+    <string name="feed_post_action">שיקן</string>
+    <string name="feed_empty">נאך קיין פאסטס נישטא. זייט דער ערשטער!</string>
+    <string name="feed_photo_by">בילד געשיקט פון %1$s</string>
+    <string name="feed_delete_post">אויסמעקן דעם פאסט</string>
+    <string name="feed_delete_title">אויסמעקן דעם פאסט?</string>
+    <string name="feed_delete_body">עס וועט אויסגעמעקט ווערן פאר יעדן אין דער משפחה.</string>
+    <string name="feed_error_post">מען האט נישט געקענט שיקן דעם פאסט. פרובירט נאכאמאל.</string>
+    <string name="feed_error_delete">מען האט נישט געקענט אויסמעקן דעם פאסט.</string>
+
+    <string name="calendar_day_header">%1$s · %2$s</string>
+    <string name="calendar_empty">נאך גארנישט אויפן קאלענדאר.</string>
+    <string name="calendar_new_event">נייע געשעעניש</string>
+    <string name="event_title">וואס</string>
+    <string name="event_all_day">גאנצן טאג</string>
+    <string name="event_all_day_until">גאנצן טאג, ביז %1$s</string>
+    <string name="event_starts">הייבט אן</string>
+    <string name="event_add_end">צולייגן א סוף</string>
+    <string name="event_ends">ענדיגט זיך</string>
+    <string name="event_location">וואו</string>
+    <string name="event_description">פרטים</string>
+    <string name="event_time_range">%1$s – %2$s</string>
+    <string name="event_delete">אויסמעקן די געשעעניש</string>
+    <string name="event_delete_title">אויסמעקן די געשעעניש?</string>
+    <string name="event_delete_body">„%1$s“ וועט אויסגעמעקט ווערן פונעם משפחה קאלענדאר.</string>
+    <string name="event_error_title">שרייבט אריין וואס עס איז.</string>
+    <string name="event_error_end">דער סוף קען נישט זיין פארן אנהייב.</string>
+    <string name="event_error_save">מען האט נישט געקענט היטן די געשעעניש. פרובירט נאכאמאל.</string>
+    <string name="event_error_delete">מען האט נישט געקענט אויסמעקן די געשעעניש.</string>
+
+    <plurals name="family_member_count">
+        <item quantity="one">%d מיטגליד</item>
+        <item quantity="other">%d מיטגלידער</item>
+    </plurals>
+    <string name="family_members">מיטגלידער</string>
+    <string name="family_member_you">%1$s (איר)</string>
+    <string name="family_invite">איינלאדן עמעצן</string>
+    <string name="family_invite_title">איינלאדן צו דער משפחה</string>
+    <string name="family_invite_role_prompt">וועמען לאדנט איר איין?</string>
+    <string name="family_invite_role_adult_hint">קען שיקן פאסטס און צולייגן געשעענישן</string>
+    <string name="family_invite_role_child_hint">קען שיקן פאסטס און לייענען, אבער נישט צולייגן געשעענישן</string>
+    <string name="family_invite_create">מאכן א קאוד</string>
+    <string name="family_invite_ready">איינלאדונג־קאוד</string>
+    <string name="family_invite_code_label">איינלאדונג־קאוד</string>
+    <string name="family_invite_for_role">טיילט דעם קאוד מיט דעם וואס איר לאדנט איין (%1$s).</string>
+    <string name="family_invite_expires">גילטיג ביז %1$s</string>
+    <string name="family_invite_copy">קאפירן</string>
+    <string name="family_invite_copied">קאפירט</string>
+    <string name="family_invite_share">טיילן</string>
+    <string name="family_invite_share_text">שליסט אייך אן צו דער משפחה %1$s אויף ברויער. גייט אריין, קלייבט \"אנשליסן זיך מיט א קאוד\" און שרייבט אריין: %2$s</string>
+    <string name="family_error_invite">מען האט נישט געקענט מאכן דעם קאוד.</string>
+    <string name="family_about_me">וועגן מיר</string>
+    <string name="family_my_name">מיין נאמען</string>
+    <string name="family_edit_name">טוישן מיין נאמען</string>
+    <string name="family_signed_in_as">אריינגעגאנגען אלס %1$s</string>
+    <string name="family_leave">פארלאזן %1$s</string>
+    <string name="family_leave_title">פארלאזן די משפחה?</string>
+    <string name="family_leave_body">איר וועט מער נישט זען פאסטס און געשעענישן פון %1$s. איר קענט זיך נאר צוריק אנשליסן מיט א נייעם קאוד.</string>
+    <string name="family_leave_confirm">פארלאזן</string>
+    <string name="sign_out_title">ארויסגיין?</string>
+    <string name="sign_out_body">איר קענט זיך צוריק אריינגיין ווען איר ווילט מיט אייער אימעיל אדרעס.</string>
+
+    <string name="language_title">שפראך</string>
+    <string name="language_system">ווי דער טעלעפאן</string>
+</resources>

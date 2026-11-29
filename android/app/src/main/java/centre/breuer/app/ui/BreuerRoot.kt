@@ -1,0 +1,93 @@
+package centre.breuer.app.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import centre.breuer.app.AppContainer
+import centre.breuer.app.R
+import centre.breuer.app.ui.main.MainScreen
+import centre.breuer.app.ui.onboarding.OnboardingScreen
+import centre.breuer.app.ui.signin.SignInScreen
+import kotlinx.serialization.Serializable
+
+@Serializable data object LoadingRoute
+@Serializable data object NotConfiguredRoute
+@Serializable data object LoadFailedRoute
+@Serializable data object SignInRoute
+@Serializable data class OnboardingRoute(val addFamily: Boolean = false)
+@Serializable data object MainRoute
+
+@Composable
+fun BreuerRoot(container: AppContainer) {
+    val appViewModel = keyedViewModel { AppViewModel(container) }
+    val state by appViewModel.state.collectAsStateWithLifecycle()
+    val nav = rememberNavController()
+
+    // The app phase decides the root destination; each change resets the back stack.
+    LaunchedEffect(state.phase) {
+        val target: Any = when (state.phase) {
+            Phase.LOADING -> LoadingRoute
+            Phase.NOT_CONFIGURED -> NotConfiguredRoute
+            Phase.LOAD_FAILED -> LoadFailedRoute
+            Phase.SIGNED_OUT -> SignInRoute
+            Phase.NEEDS_FAMILY -> OnboardingRoute(addFamily = false)
+            Phase.READY -> MainRoute
+        }
+        nav.resetTo(target)
+    }
+
+    NavHost(navController = nav, startDestination = LoadingRoute) {
+        composable<LoadingRoute> { LoadingBox() }
+        composable<NotConfiguredRoute> {
+            MessageScreen(
+                title = stringResource(R.string.not_configured_title),
+                body = stringResource(R.string.not_configured_body),
+            )
+        }
+        composable<LoadFailedRoute> {
+            MessageScreen(
+                title = stringResource(R.string.load_failed_title),
+                body = stringResource(state.errorRes ?: R.string.error_network),
+                actionLabel = stringResource(R.string.action_try_again),
+                onAction = { appViewModel.refresh() },
+            )
+        }
+        composable<SignInRoute> { SignInScreen(container) }
+        composable<OnboardingRoute> { entry ->
+            val route = entry.toRoute<OnboardingRoute>()
+            OnboardingScreen(
+                container = container,
+                initialName = state.profile?.displayName.orEmpty(),
+                canGoBack = route.addFamily,
+                onBack = { nav.popBackStack() },
+                onNameSaved = appViewModel::onProfileChanged,
+                onFamilyJoined = { familyId ->
+                    if (route.addFamily) nav.popBackStack()
+                    appViewModel.onFamilyJoined(familyId)
+                },
+                onSignOut = appViewModel::signOut,
+            )
+        }
+        composable<MainRoute> {
+            MainScreen(
+                container = container,
+                appViewModel = appViewModel,
+                onAddFamily = { nav.navigate(OnboardingRoute(addFamily = true)) },
+            )
+        }
+    }
+}
+
+private fun NavHostController.resetTo(route: Any) {
+    navigate(route) {
+        popUpTo(graph.id) { inclusive = true }
+        launchSingleTop = true
+    }
+}

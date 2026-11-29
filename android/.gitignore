@@ -1,0 +1,19 @@
+# Gradle / build output
+.gradle/
+.kotlin/
+build/
+**/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local configuration (SDK path, Supabase keys)
+local.properties
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# Keep the wrapper jar
+!gradle/wrapper/gradle-wrapper.jar

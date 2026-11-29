@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    English strings. Every user-visible string lives here with a stable snake_case key;
+    Yiddish translations go in values-yi/strings.xml with the same keys.
+-->
+<resources>
+    <string name="app_name" translatable="false">Breuer</string>
+
+    <!-- Common actions -->
+    <string name="action_back">Back</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_done">Done</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_ok">OK</string>
+    <string name="action_save">Save</string>
+    <string name="action_sign_out">Sign out</string>
+    <string name="action_try_again">Try again</string>
+
+    <!-- Errors and app states -->
+    <string name="error_generic">Something went wrong. Please try again.</string>
+    <string name="error_network">Could not reach the server. Please check your internet connection and try again.</string>
+    <string name="load_failed_title">Could not load your family</string>
+    <string name="not_configured_title">App not configured</string>
+    <string name="not_configured_body">This build has no server settings. Add supabase.url and supabase.anonKey to local.properties and rebuild.</string>
+    <string name="unknown_member">Family member</string>
+
+    <!-- Sign in -->
+    <string name="sign_in_tagline">Our family, together in one place.</string>
+    <string name="sign_in_email_label">Your email address</string>
+    <string name="sign_in_send_code">Send code</string>
+    <string name="sign_in_code_sent">We sent you an email with a 6-digit code.</string>
+    <string name="sign_in_code_instructions">Enter the 6-digit code we emailed to %1$s</string>
+    <string name="sign_in_code_label">6-digit code</string>
+    <string name="sign_in_verify">Verify</string>
+    <string name="sign_in_resend">Send a new code</string>
+    <string name="sign_in_change_email">Use a different email</string>
+    <string name="sign_in_error_email">Please enter a valid email address.</string>
+    <string name="sign_in_error_send">We could not send the code. Please try again in a minute.</string>
+    <string name="sign_in_error_code">That code did not work. Check it, or ask for a new one.</string>
+    <string name="sign_in_error_code_length">The code has 6 digits.</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_title">Welcome</string>
+    <string name="onboarding_add_family_title">Add a family</string>
+    <string name="onboarding_intro">Tell us your name, then start a new family or join one with an invite code.</string>
+    <string name="onboarding_your_name">Your name</string>
+    <string name="onboarding_error_name">Please enter your name.</string>
+    <string name="onboarding_create_title">Create a family</string>
+    <string name="onboarding_create_body">You will be the family admin and can invite everyone else.</string>
+    <string name="onboarding_family_name">Family name</string>
+    <string name="onboarding_create_action">Create family</string>
+    <string name="onboarding_join_title">Join with a code</string>
+    <string name="onboarding_join_body">Got an 8-character invite code from a family member? Enter it here.</string>
+    <string name="onboarding_code_label">Invite code</string>
+    <string name="onboarding_join_action">Join family</string>
+    <string name="onboarding_error_invite">That invite code is not valid or has expired.</string>
+
+    <!-- Main / navigation -->
+    <string name="tab_feed">Feed</string>
+    <string name="tab_calendar">Calendar</string>
+    <string name="tab_family">Family</string>
+    <string name="switch_family">Switch family</string>
+    <string name="current_family">Current family</string>
+    <string name="add_family">Add family</string>
+
+    <!-- Roles -->
+    <string name="role_admin">Admin</string>
+    <string name="role_adult">Adult</string>
+    <string name="role_child">Child</string>
+
+    <!-- Relative times -->
+    <string name="time_just_now">Just now</string>
+    <string name="time_yesterday">Yesterday</string>
+    <plurals name="time_minutes_ago">
+        <item quantity="one">%d minute ago</item>
+        <item quantity="other">%d minutes ago</item>
+    </plurals>
+    <plurals name="time_hours_ago">
+        <item quantity="one">%d hour ago</item>
+        <item quantity="other">%d hours ago</item>
+    </plurals>
+    <plurals name="time_days_ago">
+        <item quantity="one">%d day ago</item>
+        <item quantity="other">%d days ago</item>
+    </plurals>
+
+    <!-- Feed -->
+    <string name="feed_composer_placeholder">Share something with the family</string>
+    <string name="feed_add_photo">Add photo</string>
+    <string name="feed_change_photo">Change photo</string>
+    <string name="feed_remove_photo">Remove photo</string>
+    <string name="feed_selected_photo">Selected photo</string>
+    <string name="feed_post_action">Post</string>
+    <string name="feed_empty">No posts yet. Be the first to share something!</string>
+    <string name="feed_photo_by">Photo shared by %1$s</string>
+    <string name="feed_delete_post">Delete post</string>
+    <string name="feed_delete_title">Delete this post?</string>
+    <string name="feed_delete_body">It will be removed for everyone in the family.</string>
+    <string name="feed_error_post">Your post could not be shared. Please try again.</string>
+    <string name="feed_error_delete">The post could not be deleted.</string>
+
+    <!-- Calendar -->
+    <!-- Day header: %1$s is the Gregorian date, %2$s the Hebrew date. -->
+    <string name="calendar_day_header">%1$s · %2$s</string>
+    <string name="calendar_empty">No upcoming events.</string>
+    <string name="calendar_new_event">New event</string>
+    <string name="event_title">Title</string>
+    <string name="event_all_day">All day</string>
+    <string name="event_all_day_until">All day, until %1$s</string>
+    <string name="event_starts">Starts</string>
+    <string name="event_add_end">Add an end time</string>
+    <string name="event_ends">Ends</string>
+    <string name="event_location">Location</string>
+    <string name="event_description">Description</string>
+    <!-- %1$s start, %2$s end -->
+    <string name="event_time_range">%1$s – %2$s</string>
+    <string name="event_delete">Delete event</string>
+    <string name="event_delete_title">Delete this event?</string>
+    <string name="event_delete_body">“%1$s” will be removed from the family calendar.</string>
+    <string name="event_error_title">Please give the event a title.</string>
+    <string name="event_error_end">The end cannot be before the start.</string>
+    <string name="event_error_save">The event could not be saved. Please try again.</string>
+    <string name="event_error_delete">The event could not be deleted.</string>
+
+    <!-- Family -->
+    <plurals name="family_member_count">
+        <item quantity="one">%d member</item>
+        <item quantity="other">%d members</item>
+    </plurals>
+    <string name="family_members">Members</string>
+    <string name="family_member_you">%1$s (you)</string>
+    <string name="family_invite">Invite someone</string>
+    <string name="family_invite_title">Invite to the family</string>
+    <string name="family_invite_role_prompt">Who are you inviting?</string>
+    <string name="family_invite_role_adult_hint">Can post and add events</string>
+    <string name="family_invite_role_child_hint">Can post and read, but not add events</string>
+    <string name="family_invite_create">Create code</string>
+    <string name="family_invite_ready">Invite code</string>
+    <string name="family_invite_code_label">Invite code</string>
+    <string name="family_invite_for_role">Share this code with the person you are inviting (%1$s).</string>
+    <string name="family_invite_expires">Expires %1$s</string>
+    <string name="family_invite_copy">Copy</string>
+    <string name="family_invite_copied">Copied</string>
+    <string name="family_invite_share">Share</string>
+    <string name="family_invite_share_text">Join the %1$s family on Breuer. Sign in, choose \"Join with a code\" and enter: %2$s</string>
+    <string name="family_error_invite">The invite code could not be created.</string>
+    <string name="family_about_me">About me</string>
+    <string name="family_my_name">My name</string>
+    <string name="family_edit_name">Edit my name</string>
+    <string name="family_signed_in_as">Signed in as %1$s</string>
+    <string name="family_leave">Leave %1$s</string>
+    <string name="family_leave_title">Leave this family?</string>
+    <string name="family_leave_body">You will no longer see posts and events from %1$s. You can only rejoin with a new invite code.</string>
+    <string name="family_leave_confirm">Leave</string>
+    <string name="sign_out_title">Sign out?</string>
+    <string name="sign_out_body">You can sign in again any time with your email address.</string>
+
+    <!-- Language -->
+    <string name="language_title">Language</string>
+    <string name="language_system">Same as phone</string>
+    <string name="language_english" translatable="false">English</string>
+    <string name="language_yiddish" translatable="false">אידיש</string>
+</resources>

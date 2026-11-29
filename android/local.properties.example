@@ -1,0 +1,7 @@
+# Copy to local.properties (never commit the real one) and fill in.
+# Path to your Android SDK (Android Studio writes this for you).
+sdk.dir=/path/to/Android/sdk
+
+# Supabase project settings: Dashboard -> Project Settings -> API.
+supabase.url=https://YOUR-PROJECT-REF.supabase.co
+supabase.anonKey=YOUR-PUBLISHABLE-ANON-KEY

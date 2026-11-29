@@ -32,6 +32,8 @@ echo "Web OK."
 
 if [ -x android/gradlew ]; then
   step "Android"
+  diff <(tail -n +3 android/app/src/main/res/values-yi/strings.xml) <(tail -n +3 android/app/src/main/res/values-ji/strings.xml) \
+    || { echo "values-yi and values-ji Yiddish strings differ."; exit 1; }
   (cd android && ./gradlew --quiet testDebugUnitTest assembleDebug)
   echo "Android OK."
 fi

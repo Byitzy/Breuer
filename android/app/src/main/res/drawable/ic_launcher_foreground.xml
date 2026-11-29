@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A simple house with a heart: home and family. 108dp adaptive icon canvas. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFF8F2"
+        android:pathData="M54,30 L80,52 L74,52 L74,78 L34,78 L34,52 L28,52 Z" />
+    <path
+        android:fillColor="#FF9A4526"
+        android:pathData="M54,71 C48,66 42,61.5 42,56 C42,52.7 44.6,50 47.8,50 C50.4,50 52.6,51.6 54,53.8 C55.4,51.6 57.6,50 60.2,50 C63.4,50 66,52.7 66,56 C66,61.5 60,66 54,71 Z" />
+</vector>
