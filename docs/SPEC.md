@@ -8,6 +8,21 @@ backend contract is `supabase/migrations/*.sql`; the clients never bypass it.
 
 - Domain: **breuer.center** (web app). App id on iOS and Android: `center.breuer.app`.
 
+## Decisions
+
+- **Many families, one database.** Every family is a separate space: its own
+  members, posts, events and photos, isolated by row-level security. A person
+  can belong to several families and switch between them. No data is ever
+  shared across families.
+- **Roles stay as three:** admin (creator; invites, removes, renames), adult
+  (posts, adds events), child (posts and reads only).
+- **Yiddish spelling:** everyday Chassidish style (אידיש, משפחה), no vowel marks.
+- **Look:** warm and calm: cream background, forest-green accent, large
+  readable text, automatic dark mode.
+- **Repository rules:** no emojis anywhere; no mention of AI tools or
+  assistant files; all checks run locally with `scripts/check-all.sh` (no
+  GitHub Actions); work goes directly to `main`.
+
 ## Languages
 
 English and Yiddish (`yi`, Hebrew script, right-to-left). The whole UI mirrors in
