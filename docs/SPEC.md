@@ -4,6 +4,23 @@ Three fully native clients (SwiftUI, Jetpack Compose, Next.js) on one Supabase
 backend. Every client implements the same screens and behaviour below. The
 backend contract is `supabase/migrations/*.sql`; the clients never bypass it.
 
+## Identity
+
+- Domain: **breuer.centre** (web app). App id on iOS and Android: `centre.breuer.app`.
+
+## Languages
+
+English and Yiddish (`yi`, Hebrew script, right-to-left). The whole UI mirrors in
+Yiddish. Default follows the device language; the Family tab lets each person
+switch (web/Android: in-app picker; iOS: the app's page in Settings).
+
+- All UI text comes from string tables; `web/src/lib/i18n/strings.ts` is the
+  reference copy of every English and Yiddish string.
+- Hebrew dates: English "25 Kislev 5787"; Yiddish "כ״ה כסלו תשפ״ז" (Hebrew
+  numerals, ט״ו/ט״ז for 15/16, year without the thousands).
+- Gregorian dates in Yiddish: "שבת, 5 דעצעמבער"; times 24-hour.
+- Emails, codes and other Latin-only values stay left-to-right inside RTL text.
+
 ## Configuration
 
 Each client reads two values, never committed:
@@ -71,5 +88,4 @@ signed URL (1 hour).
 
 ## Non-goals for v1
 
-Push notifications, comments/reactions, albums, family tree, RTL/Hebrew UI,
-offline mode. (Planned next — see README roadmap.)
+Push notifications, comments/reactions, albums, family tree, offline mode. (Planned next — see README roadmap.)

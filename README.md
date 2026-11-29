@@ -1,7 +1,8 @@
 # Breuer
 
-A private app for our family — feed, calendar, members — built three times,
-fully native on each platform, on one shared backend.
+A private app for our family — feed, calendar, members — in English and
+Yiddish, built three times, fully native on each platform, on one shared
+backend. Web: https://breuer.centre
 
 | Folder | What | Stack |
 |---|---|---|
@@ -32,7 +33,7 @@ cd android && ./gradlew testDebugUnitTest        # Android unit tests
 ## Roadmap
 
 v1 (this): sign-in, families & invites, feed with photos, calendar with Hebrew
-dates, members.
+dates, members, English + Yiddish.
 
 Next: push notifications · comments & reactions · photo albums · family tree &
-directory (birthdays, yahrzeits) · shared lists · Hebrew/RTL UI · polls.
+directory (birthdays, yahrzeits) · shared lists · polls.

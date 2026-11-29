@@ -1,5 +1,6 @@
 "use client";
 
+import { useI18n } from "@/lib/i18n/I18nProvider";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
@@ -71,15 +72,16 @@ export function ErrorText({ children }: { children: ReactNode }) {
   );
 }
 
-export function RoleBadge({ role }: { role: string }) {
+export function RoleBadge({ label }: { label: string }) {
   return (
-    <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-medium capitalize text-ink">{role}</span>
+    <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-medium text-ink">{label}</span>
   );
 }
 
 export function Spinner() {
+  const { t } = useI18n();
   return (
-    <div className="flex justify-center p-8 text-muted" aria-label="Loading">
+    <div className="flex justify-center p-8 text-muted" role="status" aria-label={t("loading")}>
       <div className="size-6 animate-spin rounded-full border-2 border-line border-t-accent" />
     </div>
   );

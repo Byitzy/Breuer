@@ -5,17 +5,19 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { useApp } from "@/components/AppProvider";
 import { Spinner } from "@/components/ui";
+import { useI18n } from "@/lib/i18n/I18nProvider";
 
 const tabs = [
-  { href: "/feed", label: "Feed" },
-  { href: "/calendar", label: "Calendar" },
-  { href: "/family", label: "Family" },
-];
+  { href: "/feed", label: "tab_feed" },
+  { href: "/calendar", label: "tab_calendar" },
+  { href: "/family", label: "tab_family" },
+] as const;
 
 export default function MainLayout({ children }: { children: React.ReactNode }) {
   const { loading, session, memberships, currentFamilyId, setCurrentFamilyId } = useApp();
   const router = useRouter();
   const pathname = usePathname();
+  const { t } = useI18n();
 
   useEffect(() => {
     if (loading) return;
@@ -33,7 +35,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-4 py-3">
           {memberships.length > 1 ? (
             <select
-              aria-label="Switch family"
+              aria-label={t("switch_family")}
               value={currentFamilyId}
               onChange={(e) => {
                 if (e.target.value === "__add") router.push("/onboarding");
@@ -46,22 +48,22 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
                   {m.families.name}
                 </option>
               ))}
-              <option value="__add">+ Add another family…</option>
+              <option value="__add">{t("add_family_option")}</option>
             </select>
           ) : (
             <h1 className="truncate text-lg font-semibold">{current?.families.name}</h1>
           )}
           <nav className="hidden gap-1 sm:flex" aria-label="Main">
-            {tabs.map((t) => (
+            {tabs.map((tab) => (
               <Link
-                key={t.href}
-                href={t.href}
-                aria-current={pathname === t.href ? "page" : undefined}
+                key={tab.href}
+                href={tab.href}
+                aria-current={pathname === tab.href ? "page" : undefined}
                 className={`rounded-xl px-3 py-2 font-medium ${
-                  pathname === t.href ? "bg-accent-soft text-ink" : "text-muted hover:text-ink"
+                  pathname === tab.href ? "bg-accent-soft text-ink" : "text-muted hover:text-ink"
                 }`}
               >
-                {t.label}
+                {t(tab.label)}
               </Link>
             ))}
           </nav>
@@ -76,16 +78,16 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
         aria-label="Main"
         className="fixed inset-x-0 bottom-0 z-10 flex border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] sm:hidden"
       >
-        {tabs.map((t) => (
+        {tabs.map((tab) => (
           <Link
-            key={t.href}
-            href={t.href}
-            aria-current={pathname === t.href ? "page" : undefined}
+            key={tab.href}
+            href={tab.href}
+            aria-current={pathname === tab.href ? "page" : undefined}
             className={`flex min-h-14 flex-1 items-center justify-center font-medium ${
-              pathname === t.href ? "text-accent" : "text-muted"
+              pathname === tab.href ? "text-accent" : "text-muted"
             }`}
           >
-            {t.label}
+            {t(tab.label)}
           </Link>
         ))}
       </nav>

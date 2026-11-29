@@ -28,7 +28,7 @@ async function fetchPeople(familyId: string): Promise<Person[]> {
     userId: m.user_id,
     role: m.role,
     joinedAt: m.joined_at,
-    name: names.get(m.user_id) || "Family member",
+    name: names.get(m.user_id) || "",
   }));
 }
 
@@ -55,7 +55,7 @@ export function useFamilyPeople(familyId: string | null) {
   const people = useMemo(() => (state?.familyId === familyId ? state.people : []), [state, familyId]);
   const reload = useCallback(async () => setVersion((v) => v + 1), []);
   const nameOf = useCallback(
-    (userId: string | null) => people.find((p) => p.userId === userId)?.name ?? "Family member",
+    (userId: string | null) => people.find((p) => p.userId === userId)?.name || null,
     [people],
   );
 

@@ -1,10 +1,12 @@
 import type { Metadata, Viewport } from "next";
 import { AppProvider } from "@/components/AppProvider";
+import { I18nProvider } from "@/lib/i18n/I18nProvider";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Breuer",
   description: "Our family, in one place.",
+  metadataBase: new URL("https://breuer.centre"),
 };
 
 export const viewport: Viewport = {
@@ -16,9 +18,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="h-full antialiased">
+    <html lang="en" dir="ltr" className="h-full antialiased" suppressHydrationWarning>
       <body className="min-h-full font-sans">
-        <AppProvider>{children}</AppProvider>
+        <I18nProvider>
+          <AppProvider>{children}</AppProvider>
+        </I18nProvider>
       </body>
     </html>
   );

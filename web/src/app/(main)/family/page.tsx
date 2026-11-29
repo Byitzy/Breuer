@@ -5,12 +5,18 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useApp } from "@/components/AppProvider";
 import { Button, Card, ErrorText, Input, RoleBadge, Spinner, errorMessage } from "@/components/ui";
+import { shortDate } from "@/lib/dates";
+import { useI18n } from "@/lib/i18n/I18nProvider";
+import { LOCALES, LOCALE_NAMES } from "@/lib/i18n/strings";
 import { supabase } from "@/lib/supabase";
 import { isAdmin, type Invite, type Role } from "@/lib/types";
 import { useFamilyPeople } from "@/lib/useFamilyPeople";
 
+const ROLE_KEY = { admin: "role_admin", adult: "role_adult", child: "role_child" } as const;
+
 export default function FamilyPage() {
   const { session, profile, memberships, currentFamilyId, currentRole, refresh, signOut } = useApp();
+  const { t, locale, setLocale } = useI18n();
   const router = useRouter();
   const familyId = currentFamilyId!;
   const me = session!.user.id;
@@ -34,7 +40,7 @@ export default function FamilyPage() {
   }
 
   async function leave() {
-    if (!confirm(`Leave ${family?.name}? You'll need a new invite code to rejoin.`)) return;
+    if (!confirm(t("confirm_leave", { family: family?.name ?? "" }))) return;
     const { error } = await supabase().from("family_members").delete().eq("family_id", familyId).eq("user_id", me);
     if (error) return setError(errorMessage(error));
     await refresh();
@@ -44,7 +50,7 @@ export default function FamilyPage() {
   return (
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-3">
-        <h2 className="text-xl font-semibold">Members</h2>
+        <h2 className="text-xl font-semibold">{t("members")}</h2>
         {!loaded ? (
           <Spinner />
         ) : (
@@ -52,10 +58,10 @@ export default function FamilyPage() {
             {people.map((p) => (
               <div key={p.userId} className="flex min-h-14 items-center justify-between gap-3 px-4 py-2">
                 <span className="font-medium">
-                  {p.name}
-                  {p.userId === me && <span className="text-muted"> (you)</span>}
+                  {p.name || t("family_member")}
+                  {p.userId === me && <span className="text-muted"> {t("you_suffix")}</span>}
                 </span>
-                <RoleBadge role={p.role} />
+                <RoleBadge label={t(ROLE_KEY[p.role])} />
               </div>
             ))}
           </Card>
@@ -65,17 +71,38 @@ export default function FamilyPage() {
       {isAdmin(currentRole) && <InviteSection familyId={familyId} />}
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-lg font-semibold">My profile</h2>
-        <Card>
+        <h2 className="text-lg font-semibold">{t("my_profile")}</h2>
+        <Card className="flex flex-col gap-4">
           <form onSubmit={saveName} className="flex items-end gap-2">
             <div className="flex-1">
-              <Input label="Display name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
+              <Input label={t("display_name")} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
             </div>
             <Button type="submit" variant="secondary" disabled={savingName || !name.trim() || name.trim() === profile?.display_name}>
-              Save
+              {t("save")}
             </Button>
           </form>
-          <p className="mt-3 text-sm text-muted">Signed in as {session?.user.email}</p>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium text-muted">{t("language")}</span>
+            <div className="flex gap-2" role="radiogroup" aria-label={t("language")}>
+              {LOCALES.map((l) => (
+                <Button
+                  key={l}
+                  role="radio"
+                  aria-checked={locale === l}
+                  variant={locale === l ? "primary" : "secondary"}
+                  className="flex-1"
+                  lang={l}
+                  onClick={() => setLocale(l)}
+                >
+                  {LOCALE_NAMES[l]}
+                </Button>
+              ))}
+            </div>
+          </div>
+          <p className="text-sm text-muted">
+            {t("signed_in_as", { email: "" })}
+            <bdi dir="ltr">{session?.user.email}</bdi>
+          </p>
         </Card>
       </section>
 
@@ -83,13 +110,13 @@ export default function FamilyPage() {
 
       <section className="flex flex-wrap gap-2">
         <Link href="/onboarding" className="inline-flex min-h-11 items-center rounded-xl bg-accent-soft px-4 font-medium">
-          Join or start another family
+          {t("join_another")}
         </Link>
         <Button variant="ghost" onClick={() => signOut()}>
-          Sign out
+          {t("sign_out")}
         </Button>
         <Button variant="danger" onClick={leave}>
-          Leave this family
+          {t("leave_family")}
         </Button>
       </section>
     </div>
@@ -97,6 +124,7 @@ export default function FamilyPage() {
 }
 
 function InviteSection({ familyId }: { familyId: string }) {
+  const { t, locale } = useI18n();
   const [role, setRole] = useState<Role>("adult");
   const [invite, setInvite] = useState<Invite | null>(null);
   const [busy, setBusy] = useState(false);
@@ -113,15 +141,11 @@ function InviteSection({ familyId }: { familyId: string }) {
     else setInvite(data as Invite);
   }
 
-  const shareText = invite
-    ? `Join our family on Breuer! Sign in and enter this code: ${invite.code}`
-    : "";
-
   async function share() {
     if (!invite) return;
     if (navigator.share) {
       try {
-        await navigator.share({ text: shareText });
+        await navigator.share({ text: t("share_text", { code: invite.code }) });
         return;
       } catch {
         /* cancelled — fall back to copy */
@@ -133,27 +157,29 @@ function InviteSection({ familyId }: { familyId: string }) {
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="text-lg font-semibold">Invite someone</h2>
+      <h2 className="text-lg font-semibold">{t("invite_someone")}</h2>
       <Card className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-muted">Invite as</span>
+          <span className="text-muted">{t("invite_as")}</span>
           {(["adult", "child"] as const).map((r) => (
-            <Button key={r} variant={role === r ? "primary" : "secondary"} className="min-h-9 capitalize" onClick={() => setRole(r)}>
-              {r}
+            <Button key={r} variant={role === r ? "primary" : "secondary"} className="min-h-9" onClick={() => setRole(r)}>
+              {t(ROLE_KEY[r])}
             </Button>
           ))}
-          <Button className="ml-auto" onClick={create} disabled={busy}>
-            {busy ? "Creating…" : "Create code"}
+          <Button className="ms-auto" onClick={create} disabled={busy}>
+            {busy ? t("creating") : t("create_code")}
           </Button>
         </div>
         {invite && (
           <div className="flex flex-col items-center gap-2 rounded-xl bg-accent-soft p-4 text-center">
-            <p className="font-mono text-3xl font-semibold tracking-[0.3em]">{invite.code}</p>
+            <p dir="ltr" className="font-mono text-3xl font-semibold tracking-[0.3em]">
+              {invite.code}
+            </p>
             <p className="text-sm text-muted">
-              For a {invite.role} · expires {new Date(invite.expires_at).toLocaleDateString("en-US", { month: "long", day: "numeric" })}
+              {t("invite_details", { role: t(ROLE_KEY[invite.role]), date: shortDate(new Date(invite.expires_at), locale) })}
             </p>
             <Button variant="secondary" onClick={share}>
-              {copied ? "Copied!" : "Share code"}
+              {copied ? t("copied") : t("share_code")}
             </Button>
           </div>
         )}
