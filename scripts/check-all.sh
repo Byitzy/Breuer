@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Runs every check for the repository. Run this before every push:
+#   ./scripts/check-all.sh
+# GitHub Actions is not used for this project.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+step() { printf '\n== %s ==\n' "$1"; }
+
+step "No emojis"
+python3 scripts/check-no-emoji.py
+
+step "No AI-assistant mentions or files"
+if git ls-files --cached --others --exclude-standard | grep -Ei '(^|/)(CLAUDE\.md|AGENTS\.md|\.claude/)'; then
+  echo "Assistant files found."; exit 1
+fi
+if git grep -nIi -e 'claude' -e 'anthropic' -- ':!scripts/check-all.sh' ':!.gitignore'; then
+  echo "AI-assistant mentions found."; exit 1
+fi
+echo "None found."
+
+step "Database security rules"
+(cd supabase/tests && { [ -d node_modules ] || npm install --silent; } && npm test --silent)
+
+step "Web"
+(cd web && { [ -d node_modules ] || npm ci --silent; } \
+  && npm test --silent \
+  && npm run lint --silent \
+  && npm run typecheck --silent \
+  && NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co NEXT_PUBLIC_SUPABASE_ANON_KEY=placeholder npm run build --silent >/dev/null)
+echo "Web OK."
+
+if [ -x android/gradlew ]; then
+  step "Android"
+  (cd android && ./gradlew --quiet testDebugUnitTest assembleDebug)
+  echo "Android OK."
+fi
+
+step "iOS"
+echo "Not checked here: build and test in Xcode on a Mac (Product > Test)."
+
+printf '\nAll checks passed.\n'

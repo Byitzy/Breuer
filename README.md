@@ -23,7 +23,13 @@ backend. Web: https://breuer.centre
 
 ## Tests
 
-Every push runs these on GitHub (`.github/workflows/ci.yml`).
+Run everything before every push (GitHub Actions is not used):
+
+```bash
+./scripts/check-all.sh
+```
+
+Or individually:
 
 ```bash
 python3 scripts/check-no-emoji.py                # no emojis anywhere (strict rule)
