@@ -150,8 +150,9 @@ end;
 $$;
 
 -- Admins create invite codes (8 chars, no ambiguous letters).
+-- search_path includes "extensions" because Supabase installs pgcrypto there.
 create or replace function public.create_invite(fid uuid, invite_role public.member_role default 'adult')
-returns public.invites language plpgsql security definer set search_path = public as $$
+returns public.invites language plpgsql security definer set search_path = public, extensions as $$
 declare
   alphabet constant text := 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   new_code text;
@@ -286,7 +287,7 @@ values ('family-media', 'family-media', false)
 on conflict (id) do nothing;
 
 create or replace function public.storage_family_id(object_name text)
-returns uuid language plpgsql immutable as $$
+returns uuid language plpgsql immutable set search_path = '' as $$
 begin
   return split_part(object_name, '/', 1)::uuid;
 exception when others then
