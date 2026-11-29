@@ -1,3 +1,8 @@
 node_modules/
 .DS_Store
 .env*.local
+
+# AI-assistant instruction files are never committed
+CLAUDE.md
+AGENTS.md
+.claude/
