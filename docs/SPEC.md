@@ -14,6 +14,7 @@ backend contract is `supabase/migrations/*.sql`; the clients never bypass it.
   members, posts, events and photos, isolated by row-level security. A person
   can belong to several families and switch between them. No data is ever
   shared across families.
+- **Encryption, messaging, joint events:** see `docs/ENCRYPTION.md`.
 - **Roles stay as three:** admin (creator; invites, removes, renames), adult
   (posts, adds events), child (posts and reads only).
 - **Yiddish spelling:** everyday Chassidish style (אידיש, משפחה), no vowel marks.
