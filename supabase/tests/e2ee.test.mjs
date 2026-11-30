@@ -574,4 +574,10 @@ await t('follow-up: people sharing a joint event see the linked families names o
   assert.equal((await as(ids.bea, `select * from public.family_members where family_id = $1`, [famA])).rows.length, 0);
 });
 
+await t('follow-up: chats and joint-event tables are published to realtime', async () => {
+  const r = await db.query(`select tablename from pg_publication_tables where pubname = 'supabase_realtime'`);
+  const names = r.rows.map((x) => x.tablename);
+  for (const n of ['chats', 'chat_members', 'joint_events', 'joint_event_members', 'joint_event_schedule']) assert.ok(names.includes(n), n);
+});
+
 console.log(`\n${passed} passed`);

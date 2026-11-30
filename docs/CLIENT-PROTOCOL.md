@@ -49,11 +49,24 @@ On first sign-in on a device:
   padding, of the LinkRequest bytes>`. The approving device loads that row and
   checks its `new_device_public_key` matches before approving. Scanners also
   accept plain base64; producers always write `BRLINK1`.
-- **Backup history** (inside the encrypted backup):
-  `{"v":1,"posts":[{"message_id":n,"group_id":"uuid","sender_user":"uuid",
-  "sender_device":"uuid","post":{...}}],"deleted":[message ids]}`. Merge with
-  the server copy before each upload; on `version_rollback` (409) re-fetch,
-  merge and retry.
+- **Backup history** (inside the encrypted backup), one shape for every app:
+  ```json
+  {"v":1,
+   "posts":[{"message_id":12,"group_id":"<uuid>","sender_user":"<uuid>",
+             "sender_device":"<uuid>","post":{...post JSON...}}],
+   "chats":[{"message_id":14,"group_id":"<uuid>","sender_user":"<uuid>",
+             "sender_device":"<uuid>","message":{...chat or chat_title JSON...}}],
+   "terms_keys":{"<terms_entries id>":"<base64 AttachmentKey>"},
+   "deleted":[7, 9]}
+  ```
+  - `chats` is written by the phones (the web has no chats).
+  - **Every app must keep top-level keys and entries it does not use**
+    when it merges and re-uploads, so one app never erases another's data.
+  - Merge with the server copy before each upload (union by `message_id`,
+    `terms_keys` union, `deleted` union and applied to posts and chats); on
+    `version_rollback` (409) re-fetch, merge and retry.
+  - Keys restored from the person's own backup are trusted (they were checked
+    when first received).
 
 ## 2. Group founding
 
