@@ -128,6 +128,19 @@ plaintext is UTF-8 JSON:
 
 ## 5a. Known gaps (to close later)
 
+- **Removed devices keep the person's keys (high priority).** A removed or
+  lost device still holds the person's backup key and identity key, so it
+  could read their encrypted backup (history, tracker keys) and sign a
+  device list that adds itself back. Planned fix: removing a device rotates
+  the backup key (new recovery code shown once, backup re-sealed) and the
+  identity key (new key announced in a device list signed by both the old
+  and new key, confirmed by the person on a remaining device; other members
+  accept the change after showing a notice). To be designed together with the
+  identity-reset flow below and checked in the independent security review.
+- **Chat titles for people added later:** the device that adds people to a
+  group chat re-sends the current `chat_title` (Android does this; web has no
+  chats; iOS to match).
+
 - **Identity reset:** someone who loses every device and the recovery code
   cannot start over, because others pin their old identity key. Needs a
   "reset my encryption" flow that other members confirm.
