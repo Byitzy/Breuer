@@ -279,6 +279,9 @@ struct JointEventRecord: Hashable, Sendable, Identifiable {
     let createdByFamily: String?
     let createdAt: Date
     let familyIds: [String]
+    /// Names of the linked families (anyone who can see the event may read
+    /// them), by lowercase family id.
+    var familyNames: [String: String] = [:]
 
     var isArchived: Bool { status == .archived }
 }

@@ -29,6 +29,8 @@ final class FeedModel {
     let source: Source
     let currentUserId: UUID?
     let role: MemberRole?
+    /// Event feed: this person is an admin of a family linked to the event.
+    let canDeleteOthersPosts: Bool
     let secure: SecureModel
     @ObservationIgnored private let repository: Repository
     @ObservationIgnored private let images = DecryptedImageCache.shared
@@ -39,16 +41,18 @@ final class FeedModel {
         self.source = .family(familyId)
         self.currentUserId = currentUserId
         self.role = role
+        self.canDeleteOthersPosts = false
     }
 
     /// A joint event's feed; `names` are the event members' display names.
     init(repository: Repository, secure: SecureModel, eventFeed groupId: String, canPost: Bool,
-         currentUserId: UUID?, names: [String: String]) {
+         canDeleteOthersPosts: Bool, currentUserId: UUID?, names: [String: String]) {
         self.repository = repository
         self.secure = secure
         self.source = .eventFeed(groupId: groupId, canPost: canPost)
         self.currentUserId = currentUserId
         self.role = nil
+        self.canDeleteOthersPosts = canDeleteOthersPosts
         self.groupId = groupId
         self.authorNames = names
     }
@@ -72,8 +76,8 @@ final class FeedModel {
         case .family:
             return Permissions.canDeletePost(authorId: author, currentUserId: currentUserId, role: role)
         case .eventFeed:
-            // Only the sender: family admins may delete in family groups only.
-            return author == currentUserId
+            // The sender, or an admin of a family linked to the event.
+            return currentUserId != nil && (author == currentUserId || canDeleteOthersPosts)
         }
     }
 

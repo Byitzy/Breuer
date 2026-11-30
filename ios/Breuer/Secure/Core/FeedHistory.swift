@@ -22,8 +22,7 @@ struct FeedPost: Hashable, Sendable, Identifiable {
 /// Opaque `history` inside the encrypted backup (crypto `seal_backup`): the
 /// person's decrypted posts, so a new device can show what was posted before
 /// it joined. Deleted posts are kept as ids so a merge does not bring them
-/// back. Written in the same shape as the Android app; the web app's flat
-/// entries are read too.
+/// back. One shape for every app (docs/CLIENT-PROTOCOL.md, section 1a):
 ///
 /// ```json
 /// {"v":1,
@@ -35,9 +34,9 @@ struct FeedPost: Hashable, Sendable, Identifiable {
 ///  "deleted":[7, 9]}
 /// ```
 ///
-/// `terms_keys` is section 9 of docs/CLIENT-PROTOCOL.md. `chats` (the
-/// person's decrypted chat messages, phones only) is this app's addition:
-/// section 7 does not say how chat history is backed up yet.
+/// Every app keeps what it does not use: top-level keys it does not know,
+/// entries it cannot read, and the fields of an entry it does not read are
+/// written back unchanged, so a merge here never erases another app's data.
 struct FeedHistory: Codable, Hashable, Sendable {
     struct Entry: Codable, Hashable, Sendable {
         var messageId: Int64
@@ -45,6 +44,9 @@ struct FeedHistory: Codable, Hashable, Sendable {
         var senderUser: String
         var senderDevice: String
         var post: PostPayload
+        /// The entry exactly as read from a backup (with any fields this
+        /// app does not know); written back as is. Not part of equality.
+        var original: JSONValue?
 
         enum CodingKeys: String, CodingKey {
             case messageId = "message_id"
@@ -52,12 +54,6 @@ struct FeedHistory: Codable, Hashable, Sendable {
             case senderUser = "sender_user"
             case senderDevice = "sender_device"
             case post
-        }
-
-        /// The web app's entries: `{groupId, messageId, id, author,
-        /// authorDevice, body, attachments, sentAt}`.
-        private enum WebKeys: String, CodingKey {
-            case groupId, messageId, id, author, authorDevice, body, attachments, sentAt
         }
 
         init(messageId: Int64, groupId: String, senderUser: String, senderDevice: String, post: PostPayload) {
@@ -70,36 +66,32 @@ struct FeedHistory: Codable, Hashable, Sendable {
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
-            if c.contains(.post) {
-                messageId = try c.decode(Int64.self, forKey: .messageId)
-                groupId = try c.decode(String.self, forKey: .groupId)
-                senderUser = try c.decode(String.self, forKey: .senderUser)
-                senderDevice = try c.decode(String.self, forKey: .senderDevice)
-                post = try c.decode(PostPayload.self, forKey: .post)
-                return
-            }
-            let w = try decoder.container(keyedBy: WebKeys.self)
-            messageId = try w.decode(Int64.self, forKey: .messageId)
-            groupId = try w.decode(String.self, forKey: .groupId)
-            senderUser = try w.decode(String.self, forKey: .author)
-            senderDevice = try w.decodeIfPresent(String.self, forKey: .authorDevice) ?? ""
-            let sent = try w.decode(String.self, forKey: .sentAt)
-            guard let sentAt = ISODate.parse(sent) else {
-                throw DecodingError.dataCorruptedError(forKey: .sentAt, in: w, debugDescription: "bad sentAt")
-            }
-            post = PostPayload(id: try w.decode(String.self, forKey: .id),
-                               body: try w.decodeIfPresent(String.self, forKey: .body) ?? "",
-                               attachments: try w.decodeIfPresent([PostPayload.Attachment].self, forKey: .attachments) ?? [],
-                               sentAt: sentAt)
+            messageId = try c.decode(Int64.self, forKey: .messageId)
+            groupId = try c.decode(String.self, forKey: .groupId)
+            senderUser = try c.decode(String.self, forKey: .senderUser)
+            senderDevice = try c.decodeIfPresent(String.self, forKey: .senderDevice) ?? ""
+            post = try c.decode(PostPayload.self, forKey: .post)
         }
 
         func encode(to encoder: Encoder) throws {
+            if let original { return try original.encode(to: encoder) }
             var c = encoder.container(keyedBy: CodingKeys.self)
             try c.encode(messageId, forKey: .messageId)
             try c.encode(groupId, forKey: .groupId)
             try c.encode(senderUser, forKey: .senderUser)
             try c.encode(senderDevice, forKey: .senderDevice)
             try c.encode(post, forKey: .post)
+        }
+
+        static func == (lhs: Entry, rhs: Entry) -> Bool {
+            lhs.messageId == rhs.messageId && lhs.groupId == rhs.groupId && lhs.senderUser == rhs.senderUser
+                && lhs.senderDevice == rhs.senderDevice && lhs.post == rhs.post
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(messageId)
+            hasher.combine(groupId)
+            hasher.combine(post)
         }
     }
 
@@ -110,6 +102,8 @@ struct FeedHistory: Codable, Hashable, Sendable {
         var senderUser: String
         var senderDevice: String
         var content: ChatContent
+        /// As for `Entry.original`.
+        var original: JSONValue?
 
         enum CodingKeys: String, CodingKey {
             case messageId = "message_id"
@@ -141,6 +135,7 @@ struct FeedHistory: Codable, Hashable, Sendable {
         }
 
         func encode(to encoder: Encoder) throws {
+            if let original { return try original.encode(to: encoder) }
             var c = encoder.container(keyedBy: CodingKeys.self)
             try c.encode(messageId, forKey: .messageId)
             try c.encode(groupId, forKey: .groupId)
@@ -151,6 +146,17 @@ struct FeedHistory: Codable, Hashable, Sendable {
             case .title(let title): try c.encode(ChatTitlePayload(title: title), forKey: .message)
             }
         }
+
+        static func == (lhs: ChatEntry, rhs: ChatEntry) -> Bool {
+            lhs.messageId == rhs.messageId && lhs.groupId == rhs.groupId && lhs.senderUser == rhs.senderUser
+                && lhs.senderDevice == rhs.senderDevice && lhs.content == rhs.content
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(messageId)
+            hasher.combine(groupId)
+            hasher.combine(content)
+        }
     }
 
     static let version = 1
@@ -160,6 +166,12 @@ struct FeedHistory: Codable, Hashable, Sendable {
     /// `terms_entries` id to the newest key of that entry.
     var termsKeys: [String: Data]
     var deleted: [Int64]
+    /// Kept for other apps: `posts` and `chats` entries this app cannot read,
+    /// `terms_keys` values it cannot read, and top-level keys it does not know.
+    var otherPosts: [JSONValue] = []
+    var otherChats: [JSONValue] = []
+    var otherTermsKeys: [String: JSONValue] = [:]
+    var otherKeys: [String: JSONValue] = [:]
 
     init(posts: [Entry] = [], chats: [ChatEntry] = [], termsKeys: [String: Data] = [:], deleted: [Int64] = []) {
         self.posts = posts
@@ -168,9 +180,16 @@ struct FeedHistory: Codable, Hashable, Sendable {
         self.deleted = deleted
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case v, posts, chats, deleted
         case termsKeys = "terms_keys"
+    }
+
+    private struct AnyKey: CodingKey {
+        let stringValue: String
+        var intValue: Int? { nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
     }
 
     init(from decoder: Decoder) throws {
@@ -178,25 +197,58 @@ struct FeedHistory: Codable, Hashable, Sendable {
         guard try c.decode(Int.self, forKey: .v) == Self.version else {
             throw DecodingError.dataCorruptedError(forKey: .v, in: c, debugDescription: "unknown history version")
         }
-        // Skip entries this version cannot read instead of failing the whole backup.
-        posts = (try c.decodeIfPresent([Lossy<Entry>].self, forKey: .posts) ?? []).compactMap(\.value)
-        chats = ((try? c.decodeIfPresent([Lossy<ChatEntry>].self, forKey: .chats)) ?? []).compactMap(\.value)
-        let keys = (try? c.decodeIfPresent([String: String].self, forKey: .termsKeys)) ?? [:]
+        // Entries this version cannot read are kept as they are, not dropped.
+        (posts, otherPosts) = try Self.split(c, .posts, as: Entry.self)
+        (chats, otherChats) = try Self.split(c, .chats, as: ChatEntry.self)
+        let keys = (try? c.decodeIfPresent([String: JSONValue].self, forKey: .termsKeys)) ?? [:]
         var decodedKeys: [String: Data] = [:]
-        for (id, text) in keys {
-            if let key = Data(base64Encoded: text) { decodedKeys[id.lowercased()] = key }
+        for (id, value) in keys {
+            if case .string(let text) = value, let key = Data(base64Encoded: text) {
+                decodedKeys[id.lowercased()] = key
+            } else {
+                otherTermsKeys[id] = value
+            }
         }
         termsKeys = decodedKeys
         deleted = try c.decodeIfPresent([Int64].self, forKey: .deleted) ?? []
+        let all = try decoder.container(keyedBy: AnyKey.self)
+        let known = Set(CodingKeys.allCases.map(\.stringValue))
+        for key in all.allKeys where !known.contains(key.stringValue) {
+            otherKeys[key.stringValue] = try all.decode(JSONValue.self, forKey: key)
+        }
+    }
+
+    /// Readable entries (each remembering its original JSON) and the rest.
+    private static func split<T: HistoryEntry>(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys,
+                                               as type: T.Type) throws -> ([T], [JSONValue]) {
+        let raw = try c.decodeIfPresent([JSONValue].self, forKey: key) ?? []
+        var readable: [T] = []
+        var other: [JSONValue] = []
+        for value in raw {
+            if var entry = try? value.decode(T.self) {
+                entry.original = value
+                readable.append(entry)
+            } else {
+                other.append(value)
+            }
+        }
+        return (readable, other)
     }
 
     func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(Self.version, forKey: .v)
-        try c.encode(posts, forKey: .posts)
-        try c.encode(chats, forKey: .chats)
-        try c.encode(termsKeys.mapValues { $0.base64EncodedString() }, forKey: .termsKeys)
-        try c.encode(deleted, forKey: .deleted)
+        var c = encoder.container(keyedBy: AnyKey.self)
+        for (key, value) in otherKeys { try c.encode(value, forKey: AnyKey(stringValue: key)) }
+        try c.encode(Self.version, forKey: AnyKey(stringValue: CodingKeys.v.stringValue))
+        var postList = c.nestedUnkeyedContainer(forKey: AnyKey(stringValue: CodingKeys.posts.stringValue))
+        for entry in posts { try postList.encode(entry) }
+        for entry in otherPosts { try postList.encode(entry) }
+        var chatList = c.nestedUnkeyedContainer(forKey: AnyKey(stringValue: CodingKeys.chats.stringValue))
+        for entry in chats { try chatList.encode(entry) }
+        for entry in otherChats { try chatList.encode(entry) }
+        var keys = otherTermsKeys
+        for (id, key) in termsKeys { keys[id] = .string(key.base64EncodedString()) }
+        try c.encode(keys, forKey: AnyKey(stringValue: CodingKeys.termsKeys.stringValue))
+        try c.encode(deleted, forKey: AnyKey(stringValue: CodingKeys.deleted.stringValue))
     }
 
     func encoded() throws -> Data {
@@ -238,21 +290,38 @@ struct FeedHistory: Codable, Hashable, Sendable {
     }
 
     /// Union of both histories; anything deleted on either side stays deleted.
-    /// For a tracker entry in both, this side's key is kept.
+    /// For a tracker entry in both, this side's key is kept. An entry read
+    /// from a backup wins over the same message from the local store, so
+    /// fields only other apps know survive; so do the parts this app cannot
+    /// read.
     func merged(with other: FeedHistory) -> FeedHistory {
         let gone = Set(deleted).union(other.deleted)
-        var byId: [Int64: Entry] = [:]
-        for entry in posts + other.posts where !gone.contains(entry.messageId) {
-            byId[entry.messageId] = byId[entry.messageId] ?? entry
+        func union<T: HistoryEntry>(_ mine: [T], _ theirs: [T]) -> [T] {
+            var byId: [Int64: T] = [:]
+            for entry in mine + theirs where !gone.contains(entry.messageId) {
+                if let known = byId[entry.messageId], known.original != nil || entry.original == nil { continue }
+                byId[entry.messageId] = entry
+            }
+            return byId.values.sorted { $0.messageId < $1.messageId }
         }
-        var chatsById: [Int64: ChatEntry] = [:]
-        for entry in chats + other.chats where !gone.contains(entry.messageId) {
-            chatsById[entry.messageId] = chatsById[entry.messageId] ?? entry
+        func unionOther(_ mine: [JSONValue], _ theirs: [JSONValue]) -> [JSONValue] {
+            var result: [JSONValue] = []
+            for value in mine + theirs where !result.contains(value) {
+                if let id = value.messageId, gone.contains(id) { continue }
+                result.append(value)
+            }
+            return result
         }
-        return FeedHistory(posts: byId.values.sorted { $0.messageId < $1.messageId },
-                           chats: chatsById.values.sorted { $0.messageId < $1.messageId },
-                           termsKeys: termsKeys.merging(other.termsKeys) { mine, _ in mine },
-                           deleted: gone.sorted())
+        var result = FeedHistory(posts: union(posts, other.posts),
+                                 chats: union(chats, other.chats),
+                                 termsKeys: termsKeys.merging(other.termsKeys) { mine, _ in mine },
+                                 deleted: gone.sorted())
+        result.otherPosts = unionOther(otherPosts, other.otherPosts)
+        result.otherChats = unionOther(otherChats, other.otherChats)
+        result.otherTermsKeys = otherTermsKeys.merging(other.otherTermsKeys) { mine, _ in mine }
+            .filter { result.termsKeys[$0.key.lowercased()] == nil }
+        result.otherKeys = otherKeys.merging(other.otherKeys) { mine, _ in mine }
+        return result
     }
 
     func chatMessages(receivedAt: Date) -> [ChatMessage] {
@@ -279,10 +348,65 @@ struct FeedHistory: Codable, Hashable, Sendable {
     }
 }
 
-/// Decodes an element if it can, else nil.
-struct Lossy<T: Decodable>: Decodable {
-    let value: T?
+/// A `posts` or `chats` entry of the backup.
+protocol HistoryEntry: Decodable {
+    var messageId: Int64 { get }
+    var original: JSONValue? { get set }
+}
+
+extension FeedHistory.Entry: HistoryEntry {}
+extension FeedHistory.ChatEntry: HistoryEntry {}
+
+/// Any JSON value, kept as read so it can be written back unchanged.
+enum JSONValue: Codable, Hashable, Sendable {
+    case null
+    case bool(Bool)
+    case int(Int64)
+    case double(Double)
+    case string(String)
+    case array([JSONValue])
+    case object([String: JSONValue])
+
     init(from decoder: Decoder) throws {
-        value = try? T(from: decoder)
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() {
+            self = .null
+        } else if let value = try? c.decode(Bool.self) {
+            self = .bool(value)
+        } else if let value = try? c.decode(Int64.self) {
+            self = .int(value)
+        } else if let value = try? c.decode(Double.self) {
+            self = .double(value)
+        } else if let value = try? c.decode(String.self) {
+            self = .string(value)
+        } else if let value = try? c.decode([JSONValue].self) {
+            self = .array(value)
+        } else {
+            self = .object(try c.decode([String: JSONValue].self))
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .null: try c.encodeNil()
+        case .bool(let value): try c.encode(value)
+        case .int(let value): try c.encode(value)
+        case .double(let value): try c.encode(value)
+        case .string(let value): try c.encode(value)
+        case .array(let value): try c.encode(value)
+        case .object(let value): try c.encode(value)
+        }
+    }
+
+    /// Reads this value as `T`.
+    func decode<T: Decodable>(_ type: T.Type) throws -> T {
+        try JSONDecoder().decode(T.self, from: JSONEncoder().encode(self))
+    }
+
+    /// The `message_id` of an entry, if it has one.
+    var messageId: Int64? {
+        if case .object(let fields) = self, case .int(let id)? = fields["message_id"] { return id }
+        return nil
     }
 }

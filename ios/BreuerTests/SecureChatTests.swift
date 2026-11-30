@@ -131,6 +131,7 @@ final class SecureChatTests: XCTestCase {
         let daveList = try await refresh(dave1, backend)
         let daveSummary = try XCTUnwrap(daveList.first { $0.chat.id == chat.id })
         XCTAssertEqual(daveSummary.lastMessage?.payload?.body, "Welcome Dave")
+        XCTAssertEqual(daveSummary.title, "Cousins club", "the adding phone sends the title again")
         let daveAll = try await dave1.store.chatMessages(groupId: chat.groupId, beforeId: nil, limit: 10)
         XCTAssertEqual(daveAll.compactMap(\.payload?.body), ["Welcome Dave"])
 

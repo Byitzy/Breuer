@@ -8,7 +8,10 @@ import Foundation
 // one-time key packages before the last-resort one, revoked devices; for
 // chats, joint events and the tracker: who may chat with whom, direct chats
 // unique per pair, web devices refused in chat groups, the joint-event RPCs
-// and archiving, and the row-level security of `terms_entries`.
+// and archiving, and the row-level security of `terms_entries`; from the
+// later migrations: who may delete posts and encrypted photos
+// (`is_group_family_admin`, event feeds included) and the linked families'
+// names visible to people who can see a joint event.
 
 actor FakeBackend {
     struct KeyPackageRow { let id: Int; let deviceId: String; let data: Data; let lastResort: Bool }
@@ -49,6 +52,10 @@ actor FakeBackend {
     var welcomes: [WelcomeRow] = []
     var linkRows: [String: LinkRow] = [:]
     var media: [String: Data] = [:]
+    /// Who uploaded each media file (`storage.objects.owner`).
+    var mediaOwners: [String: String] = [:]
+    /// family id -> name (`families.name`).
+    var familyNames: [String: String] = [:]
     private var nextId = 1
 
     /// When set, the next `postMessage` fails with `epoch_conflict` once.
@@ -64,8 +71,10 @@ actor FakeBackend {
     // Setup helpers
     /// A family and its group (trigger `on_family_created`); everyone is an
     /// admin unless `admins` says otherwise (then the others are adults).
-    func createFamily(_ familyId: String, members: [String], admins: Set<String>? = nil) -> String {
+    func createFamily(_ familyId: String, members: [String], admins: Set<String>? = nil,
+                      name: String? = nil) -> String {
         let groupId = UUID().lowercasedString
+        familyNames[familyId] = name
         groups[groupId] = GroupRow(kind: .family, familyId: familyId, epoch: 0)
         groupMembers[groupId] = Set(members)
         families[familyId] = Dictionary(uniqueKeysWithValues: members.map {
@@ -222,10 +231,22 @@ actor FakeBackend {
         Set(messages.filter { $0.groupId == groupId && ids.contains($0.id) }.map(\.id))
     }
 
+    /// "mls messages: sender or family admin deletes application messages".
     func deleteMessage(user: String, id: Int64) throws {
         guard let row = messages.first(where: { $0.id == id }), row.kind == "application",
-              row.senderUser == user else { throw FakeError.denied }
+              row.senderUser == user || isGroupFamilyAdmin(user, row.groupId) else { throw FakeError.denied }
         messages.removeAll { $0.id == id }
+    }
+
+    /// `is_group_family_admin`: an admin of the family of a family group, or
+    /// of a family linked to the event of an event feed (not its chat).
+    private func isGroupFamilyAdmin(_ user: String, _ groupId: String) -> Bool {
+        guard let group = groups[groupId] else { return false }
+        switch group.kind {
+        case .family: return group.familyId.map { role(user, in: $0) == .admin } ?? false
+        case .eventFeed: return group.eventId.map { isLinkedAdmin(user, $0) } ?? false
+        default: return false
+        }
     }
 
     func welcomes(deviceId: String) -> [WelcomeRecord] {
@@ -264,9 +285,10 @@ actor FakeBackend {
 
     func deleteLinkRequest(id: String) { linkRows[id] = nil }
 
-    func upload(path: String, data: Data) throws {
+    func upload(user: String, path: String, data: Data) throws {
         guard media[path] == nil else { throw FakeError.duplicate }
         media[path] = data
+        mediaOwners[path] = user
     }
 
     func download(path: String) throws -> Data {
@@ -274,7 +296,16 @@ actor FakeBackend {
         return data
     }
 
-    func remove(paths: [String]) { for path in paths { media[path] = nil } }
+    /// Storage deletes what the policies allow (the uploader, or a family
+    /// admin of the group the folder belongs to) and quietly skips the rest.
+    func remove(user: String, paths: [String]) {
+        for path in paths {
+            let groupId = String(path.split(separator: "/").first ?? "")
+            guard mediaOwners[path] == user || isGroupFamilyAdmin(user, groupId) else { continue }
+            media[path] = nil
+            mediaOwners[path] = nil
+        }
+    }
 
     // MARK: Chats
 
@@ -439,7 +470,10 @@ actor FakeBackend {
     func jointEvents(user: String) -> [JointEventRecord] {
         events.values.filter { canSee(user, $0.id) }.map {
             JointEventRecord(id: $0.id, title: $0.title, status: $0.status, createdByFamily: $0.family,
-                             createdAt: $0.createdAt, familyIds: Array(eventFamilies[$0.id] ?? []).sorted())
+                             createdAt: $0.createdAt, familyIds: Array(eventFamilies[$0.id] ?? []).sorted(),
+                             familyNames: (eventFamilies[$0.id] ?? []).reduce(into: [:]) { names, family in
+                                 names[family] = familyNames[family]
+                             })
         }
     }
 
@@ -640,9 +674,9 @@ struct FakeServer: SecureServer {
         try await backend.respond(user: user, id: id, response: response)
     }
     func deleteLinkRequest(id: String) async throws { await backend.deleteLinkRequest(id: id) }
-    func uploadMedia(path: String, data: Data) async throws { try await backend.upload(path: path, data: data) }
+    func uploadMedia(path: String, data: Data) async throws { try await backend.upload(user: user, path: path, data: data) }
     func downloadMedia(path: String) async throws -> Data { try await backend.download(path: path) }
-    func removeMedia(paths: [String]) async throws { await backend.remove(paths: paths) }
+    func removeMedia(paths: [String]) async throws { await backend.remove(user: user, paths: paths) }
 
     func createChat(memberIds: [String], isDirect: Bool) async throws -> (chatId: String, groupId: String) {
         try await backend.createChat(user: user, memberIds: memberIds, isDirect: isDirect)

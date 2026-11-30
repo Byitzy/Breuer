@@ -34,6 +34,9 @@ struct JointEventAccess: Equatable, Sendable {
     var canRemoveMembers: Bool { isLinkedAdmin }
     /// `archive_joint_event`: admins of a linked family.
     var canArchive: Bool { isActive && isLinkedAdmin }
+    /// `is_group_family_admin` for the event feed: admins of a linked family
+    /// may delete other people's posts (and their photos), archived or not.
+    var canDeleteOthersPosts: Bool { isLinkedAdmin }
     /// Archived events are read-only (`post_mls_message` refuses new posts).
     var canPost: Bool { isActive && isMember }
     /// The event chat is phones only; this app is one.
@@ -55,6 +58,27 @@ enum JointEventRules {
             if order != .orderedSame { return order == .orderedAscending }
             return lhs.id < rhs.id
         }
+    }
+
+    /// The linked families as one phrase, for example "Breuer and Klein" or
+    /// "Breuer, Klein and Weiss": the creating family first, then by name.
+    /// A family's name comes from `ownNames` (this person's families), else
+    /// from the event (`familyNames`); `unknown` if neither has it. `and`
+    /// joins the last two ("%1$@ and %2$@", in Yiddish with "און").
+    static func familiesText(_ event: JointEventRecord, ownNames: [String: String], unknown: String,
+                             and: (String, String) -> String) -> String {
+        func name(_ id: String) -> String {
+            let text = ownNames[id] ?? event.familyNames[id] ?? ""
+            return text.isEmpty ? unknown : text
+        }
+        let creator = event.createdByFamily.flatMap { id in event.familyIds.contains(id) ? id : nil }
+        let others = event.familyIds.filter { $0 != creator }.map(name).sorted {
+            $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
+        }
+        let names = (creator.map { [name($0)] } ?? []) + others
+        guard let last = names.last else { return "" }
+        guard names.count > 1 else { return last }
+        return and(names.dropLast().joined(separator: ", "), last)
     }
 
     /// Link codes look like invite codes: 8 letters and digits.

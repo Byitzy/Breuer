@@ -24,6 +24,7 @@ final class EventDetailModel {
     let secure: SecureModel?
     @ObservationIgnored private let server: JointEventServer
     @ObservationIgnored private let repository: Repository
+    /// This person's own families' names.
     @ObservationIgnored private let familyNames: [String: String]
     @ObservationIgnored let headerFormatter = DayHeaderFormatter()
     @ObservationIgnored private let timeRange: DateIntervalFormatter = {
@@ -40,22 +41,21 @@ final class EventDetailModel {
     }()
 
     init(event: JointEventRecord, server: JointEventServer, repository: Repository, secure: SecureModel?,
-         me: UUID, myRoles: [String: MemberRole], familyNames: [String: String]) {
+         me: UUID, myRoles: [String: MemberRole], ownFamilyNames: [String: String]) {
         self.event = event
         self.server = server
         self.repository = repository
         self.secure = secure
         self.me = me.lowercasedString
         self.myRoles = myRoles
-        self.familyNames = familyNames
+        self.familyNames = ownFamilyNames
     }
 
     var isMember: Bool { members.contains(me) }
     var access: JointEventAccess { JointEventAccess(event: event, isMember: isMember, myRoles: myRoles) }
 
-    var linkedFamilies: [String] {
-        event.familyIds.map { familyNames[$0] ?? String(localized: "events.otherFamily") }
-    }
+    /// "Breuer and Klein".
+    var familiesText: String { JointEventText.families(event, ownNames: familyNames) }
 
     func name(of user: String) -> String { ChatText.personName(user, names: names) }
 
@@ -71,24 +71,33 @@ final class EventDetailModel {
     func refresh() async {
         defer { hasLoadedOnce = true }
         do {
-            if let fresh = try await server.jointEvents().first(where: { $0.id == event.id }) {
-                event = fresh
-            }
-            members = try await server.jointEventMembers(eventId: event.id)
-            days = ScheduleGrouping.groupByDay(try await server.schedule(eventId: event.id))
-            if let loaded = try? await repository.displayNames(userIds: members) {
-                names.merge(loaded) { _, new in new }
-            }
-            if isMember, let secure {
-                let groups = try await secure.core.jointEventGroups(eventId: event.id)
-                feedGroupId = groups.feed
-                chatGroupId = groups.chat
-            } else {
-                feedGroupId = nil
-                chatGroupId = nil
-            }
+            try await load()
         } catch {
             errorMessage = EventErrorText.message(for: error)
+        }
+    }
+
+    /// After a realtime change (members, schedule, archiving): quietly.
+    func reload() async {
+        try? await load()
+    }
+
+    private func load() async throws {
+        if let fresh = try await server.jointEvents().first(where: { $0.id == event.id }) {
+            event = fresh
+        }
+        members = try await server.jointEventMembers(eventId: event.id)
+        days = ScheduleGrouping.groupByDay(try await server.schedule(eventId: event.id))
+        if let loaded = try? await repository.displayNames(userIds: members) {
+            names.merge(loaded) { _, new in new }
+        }
+        if isMember, let secure {
+            let groups = try await secure.core.jointEventGroups(eventId: event.id)
+            feedGroupId = groups.feed
+            chatGroupId = groups.chat
+        } else {
+            feedGroupId = nil
+            chatGroupId = nil
         }
     }
 

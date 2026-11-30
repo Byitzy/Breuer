@@ -74,6 +74,9 @@ struct EventsView: View {
         }
         .refreshable { await model.refresh() }
         .task { await model.refresh() }
+        .onChange(of: app.secure?.eventsRevision) { _, _ in
+            Task { await model.reload() }
+        }
         .errorAlert($model.errorMessage)
     }
 
@@ -82,12 +85,12 @@ struct EventsView: View {
             EventDetailView(model: EventDetailModel(
                 event: event, server: model.server, repository: app.repository, secure: app.secure,
                 me: app.userId ?? UUID(), myRoles: model.myRoles,
-                familyNames: Dictionary(event.familyIds.map { ($0, model.familyName($0)) }, uniquingKeysWith: { a, _ in a })
+                ownFamilyNames: model.ownFamilyNames
             ))
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(event.title).font(.headline)
-                Text(event.familyIds.map(model.familyName).joined(separator: " · "))
+                Text(model.familiesText(event))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 if model.isMember(event) {

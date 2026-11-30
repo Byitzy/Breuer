@@ -850,8 +850,14 @@ struct SupabaseSecureServer: SecureServer {
 extension SupabaseSecureServer: JointEventServer {
     private struct EventRow: Decodable {
         struct Link: Decodable {
+            struct Family: Decodable { let name: String }
             let familyId: UUID
-            enum CodingKeys: String, CodingKey { case familyId = "family_id" }
+            /// Null when row-level security hides the family.
+            let families: Family?
+            enum CodingKeys: String, CodingKey {
+                case familyId = "family_id"
+                case families
+            }
         }
         let id: UUID
         let title: String
@@ -944,7 +950,7 @@ extension SupabaseSecureServer: JointEventServer {
 
     func jointEvents() async throws -> [JointEventRecord] {
         let rows: [EventRow] = try await client.from("joint_events")
-            .select("id, title, status, created_by_family, created_at, joint_event_families(family_id)")
+            .select("id, title, status, created_by_family, created_at, joint_event_families(family_id, families(name))")
             .order("created_at", ascending: false)
             .execute()
             .value
@@ -952,7 +958,12 @@ extension SupabaseSecureServer: JointEventServer {
             JointEventRecord(id: $0.id.lowercasedString, title: $0.title,
                              status: JointEventStatus(rawValue: $0.status) ?? .active,
                              createdByFamily: $0.createdByFamily?.lowercasedString, createdAt: $0.createdAt,
-                             familyIds: $0.jointEventFamilies.map(\.familyId.lowercasedString).sorted())
+                             familyIds: $0.jointEventFamilies.map(\.familyId.lowercasedString).sorted(),
+                             familyNames: Dictionary(
+                                $0.jointEventFamilies.compactMap { link in
+                                    link.families.map { (link.familyId.lowercasedString, $0.name) }
+                                },
+                                uniquingKeysWith: { a, _ in a }))
         }
     }
 

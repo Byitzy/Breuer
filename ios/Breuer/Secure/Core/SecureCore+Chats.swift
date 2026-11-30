@@ -73,11 +73,17 @@ extension SecureCore {
         listener?(.chatsChanged(groupId: groupId))
     }
 
-    /// `add_chat_member`, then adds the new member's phones right away.
+    /// `add_chat_member`, then adds the new member's phones right away and
+    /// sends the current title again, since new members cannot read the
+    /// messages from before they joined (section 5a).
     func addChatMember(_ person: String, to chat: ChatRecord) async throws {
         try requireChatDevice()
         try await server.addChatMember(chatId: chat.id, userId: person.lowercased())
         try? await reconcile(groupId: chat.groupId, triggeredByChange: true, jitter: false)
+        if !chat.isDirect, let title = try await store.chatTitle(groupId: chat.groupId.lowercased())?.title,
+           !title.isEmpty {
+            try? await setChatTitle(groupId: chat.groupId, title: title)
+        }
     }
 
     /// `leave_chat`; the remaining members' devices remove this person's

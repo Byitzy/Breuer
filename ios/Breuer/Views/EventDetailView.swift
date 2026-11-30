@@ -49,6 +49,9 @@ struct EventDetailView: View {
         .navigationTitle(model.event.title)
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.refresh() }
+        .onChange(of: model.secure?.eventsRevision) { _, _ in
+            Task { await model.reload() }
+        }
         .sheet(item: $editing) { editing in
             NavigationStack {
                 ScheduleItemForm(model: model, item: editing.item)
@@ -80,7 +83,7 @@ struct EventDetailView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(model.linkedFamilies.joined(separator: " · "))
+            Text(model.familiesText)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             if model.event.isArchived {
@@ -157,7 +160,9 @@ struct EventDetailView: View {
         if let secure = model.secure, let groupId = model.feedGroupId {
             SecureGate(secure: secure) {
                 FeedView(model: FeedModel(repository: app.repository, secure: secure, eventFeed: groupId,
-                                          canPost: model.access.canPost, currentUserId: app.userId,
+                                          canPost: model.access.canPost,
+                                          canDeleteOthersPosts: model.access.canDeleteOthersPosts,
+                                          currentUserId: app.userId,
                                           names: model.names))
             }
             .id(groupId)

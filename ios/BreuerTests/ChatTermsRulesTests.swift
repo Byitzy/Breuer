@@ -241,6 +241,8 @@ final class ChatTermsRulesTests: XCTestCase {
         XCTAssertTrue(admin.canJoin)
         XCTAssertTrue(admin.canInviteFamily)
         XCTAssertFalse(admin.canEditSchedule, "admins edit the schedule once they join")
+        XCTAssertTrue(admin.canDeleteOthersPosts)
+        XCTAssertFalse(child.canDeleteOthersPosts)
         XCTAssertTrue(JointEventRules.canCreate(role: .admin))
         XCTAssertFalse(JointEventRules.canCreate(role: .adult))
 
@@ -251,7 +253,31 @@ final class ChatTermsRulesTests: XCTestCase {
         XCTAssertFalse(archivedAccess.canPost)
         XCTAssertFalse(archivedAccess.canJoin)
         XCTAssertTrue(archivedAccess.canLeave)
+        XCTAssertTrue(archivedAccess.canDeleteOthersPosts, "removing posts stays possible after archiving")
         XCTAssertEqual(JointEventRules.sanitizeLinkCode(" abcd-2345 "), "ABCD2345")
+    }
+
+    func testLinkedFamiliesText() {
+        let english: (String, String) -> String = { "\($0) and \($1)" }
+        let yiddish: (String, String) -> String = { "\($0) און \($1)" }
+        var event = JointEventRecord(id: "e", title: "Wedding", status: .active, createdByFamily: "f2",
+                                     createdAt: sent, familyIds: ["f1", "f2"],
+                                     familyNames: ["f1": "Klein", "f2": "Breuer"])
+        XCTAssertEqual(JointEventRules.familiesText(event, ownNames: [:], unknown: "Another family", and: english),
+                       "Breuer and Klein", "the creating family first")
+        XCTAssertEqual(JointEventRules.familiesText(event, ownNames: [:], unknown: "x", and: yiddish),
+                       "Breuer און Klein")
+        // Own families' names win; a hidden name falls back.
+        event = JointEventRecord(id: "e", title: "Wedding", status: .active, createdByFamily: "f1",
+                                 createdAt: sent, familyIds: ["f1", "f2", "f3", "f4"],
+                                 familyNames: ["f2": "Weiss", "f3": "Adler"])
+        XCTAssertEqual(JointEventRules.familiesText(event, ownNames: ["f1": "Breuer"], unknown: "Another family",
+                                                    and: english),
+                       "Breuer, Adler, Another family and Weiss")
+        let single = JointEventRecord(id: "s", title: "Aufruf", status: .active, createdByFamily: nil,
+                                      createdAt: sent, familyIds: ["f9"])
+        XCTAssertEqual(JointEventRules.familiesText(single, ownNames: [:], unknown: "Another family", and: english),
+                       "Another family")
     }
 
     func testScheduleGroupingAndValidation() {

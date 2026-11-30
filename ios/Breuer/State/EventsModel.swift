@@ -48,10 +48,15 @@ final class EventsModel {
         JointEventAccess(event: event, isMember: isMember(event), myRoles: myRoles)
     }
 
-    /// Family names are readable only for this person's own families.
-    func familyName(_ id: String) -> String {
-        memberships.first { $0.family.id.lowercasedString == id.lowercased() }?.family.name
-            ?? String(localized: "events.otherFamily")
+    /// Names of this person's own families, by lowercase id.
+    var ownFamilyNames: [String: String] {
+        Dictionary(memberships.map { ($0.family.id.lowercasedString, $0.family.name) },
+                   uniquingKeysWith: { a, _ in a })
+    }
+
+    /// "Breuer and Klein": the families linked to the event.
+    func familiesText(_ event: JointEventRecord) -> String {
+        JointEventText.families(event, ownNames: ownFamilyNames)
     }
 
     /// The error to show on a sheet instead of behind it.
@@ -67,16 +72,26 @@ final class EventsModel {
             hasLoadedOnce = true
         }
         do {
-            let list = try await server.jointEvents()
-            var loaded: [String: [String]] = [:]
-            for event in list {
-                loaded[event.id] = (try? await server.jointEventMembers(eventId: event.id)) ?? []
-            }
-            members = loaded
-            events = JointEventRules.sorted(list)
+            try await load()
         } catch {
             errorMessage = ErrorText.message(for: error)
         }
+    }
+
+    /// After a realtime change: the list again, quietly (the next refresh
+    /// reports errors).
+    func reload() async {
+        try? await load()
+    }
+
+    private func load() async throws {
+        let list = try await server.jointEvents()
+        var loaded: [String: [String]] = [:]
+        for event in list {
+            loaded[event.id] = (try? await server.jointEventMembers(eventId: event.id)) ?? []
+        }
+        members = loaded
+        events = JointEventRules.sorted(list)
     }
 
     /// Returns the new event's id.
@@ -104,6 +119,15 @@ final class EventsModel {
         } catch {
             errorMessage = EventErrorText.message(for: error)
             return nil
+        }
+    }
+}
+
+/// Localized phrases for joint events.
+enum JointEventText {
+    static func families(_ event: JointEventRecord, ownNames: [String: String]) -> String {
+        JointEventRules.familiesText(event, ownNames: ownNames, unknown: String(localized: "events.otherFamily")) {
+            String(localized: "events.families.and \($0) \($1)")
         }
     }
 }

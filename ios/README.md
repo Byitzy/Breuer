@@ -152,7 +152,8 @@ ios/
 - **Calendar:** shows events from the start of today, grouped by local day. All-day
   events are stored at local midnight. "New event" is hidden for children.
 - **Deleting:** the post's author or a family admin can delete a post (its
-  `mls_messages` row and, for the author, its photos), and the event's creator or an
+  `mls_messages` row and its photos); in a joint event's feed, admins of a linked family
+  can, and the event's creator or an
   admin can delete an event. Both ask for confirmation first. The old plaintext `posts`
   table and `family-media` bucket are no longer used.
 - **Chats** (`docs/CLIENT-PROTOCOL.md` section 7, phones only): direct chats (one per pair;
@@ -161,16 +162,18 @@ ios/
   reconciliation adds every member's phones and never web devices. Messages (text, photos,
   replies) and group names (`chat_title`, newest wins) are kept in SwiftData; the list shows
   the name (or the other people), last message, time and an unread count kept on the phone.
-  Leaving uses `leave_chat`; the others' phones remove the leaver's devices. One realtime
-  channel (`SecureModel.listenEverywhere`) covers all groups: `mls_messages` inserts and
-  deletes, welcomes for this device and `group_members` changes, plus a once-a-minute pass
-  over every local group.
+  Leaving uses `leave_chat`; the others' phones remove the leaver's devices. The phone that
+  adds someone sends the current `chat_title` again so the new member sees the name. One
+  realtime channel (`SecureModel.listenEverywhere`) covers all groups: `mls_messages` inserts
+  and deletes, welcomes for this device, `group_members` changes, and changes to `chats`,
+  `chat_members`, `joint_events`, `joint_event_members` and `joint_event_schedule` (the lists
+  reload), plus a once-a-minute pass over every local group.
 - **Joint events** (section 8): Events tab. Admins create an event and share an 8-character
   link code; an admin of another family accepts it. Members of linked families join or leave;
   admins of a linked family remove people and archive (read-only afterwards). Each event has a
   schedule with Hebrew dates (adult or admin members edit), an encrypted feed (same screen as
-  the family feed) and an encrypted chat. Other families' names are not readable, so they show
-  as "Another family".
+  the family feed) and an encrypted chat. The linked families show by name ("Breuer and
+  Klein"; in Yiddish with "און"); a name that cannot be read shows as "Another family".
 - **Good-terms tracker** (section 9): off by default; an admin switches it on in the Family
   tab. Entries (person, status, note, since) are encrypted with a fresh attachment key; "Only
   me" keys go into the backup's `terms_keys`, the other audiences get `terms_key` messages in
@@ -180,7 +183,9 @@ ios/
   keys; when devices leave it re-encrypts the entries with new keys; once a day it re-sends if
   the membership changed. Keys are used only when sent by the entry's author (or restored from
   the person's own backup). "Shared with me" lists entries others let this person read.
-- **Backup history** adds `chats` (chat messages and titles) and `terms_keys` to the posts and
-  deleted ids.
+- **Backup history** (`docs/CLIENT-PROTOCOL.md` section 1a, the same shape in every app):
+  posts, `chats` (chat messages and titles), `terms_keys` and deleted ids. Merging before an
+  upload keeps whatever this app does not use (unknown top-level keys, entries it cannot read,
+  and fields of an entry it does not know), so it never erases another app's data.
 - **Families:** the selected family is remembered in `UserDefaults` (`selectedFamilyId`).
   The family switcher appears in the toolbar when you belong to more than one family.

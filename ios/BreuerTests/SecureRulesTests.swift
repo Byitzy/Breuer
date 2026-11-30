@@ -114,30 +114,74 @@ final class SecureRulesTests: XCTestCase {
         XCTAssertNil(FeedHistory.decode(Data(#"{"v":9}"#.utf8)))
     }
 
-    func testHistorySkipsUnreadableEntries() throws {
+    func testHistoryKeepsUnreadableEntries() throws {
         let json = #"{"v":1,"deleted":[],"posts":[{"message_id":5,"group_id":"G","sender_user":"U","sender_device":"D","post":{"v":1,"type":"post","id":"a","body":"ok","sent_at":"2026-11-30T10:00:00Z"}},{"message_id":6,"post":{}}]}"#
         let history = try XCTUnwrap(FeedHistory.decode(Data(json.utf8)))
         XCTAssertEqual(history.posts.map(\.messageId), [5])
+        XCTAssertEqual(history.otherPosts.map(\.messageId), [6])
         let posts = history.feedPosts(receivedAt: Date())
         XCTAssertEqual(posts.first?.groupId, "g")
         XCTAssertEqual(posts.first?.fromBackup, true)
     }
 
-    func testHistoryReadsTheWebAppsEntries() throws {
-        let json = #"{"v":1,"posts":[{"groupId":"G","messageId":9,"id":"P","author":"U","authorDevice":"D","body":"from the web","attachments":[],"sentAt":"2026-11-30T10:00:00.000Z","createdAt":"2026-11-30T10:00:01Z"}]}"#
-        let history = try XCTUnwrap(FeedHistory.decode(Data(json.utf8)))
-        XCTAssertEqual(history.posts.count, 1)
-        let post = try XCTUnwrap(history.feedPosts(receivedAt: Date()).first)
-        XCTAssertEqual(post.messageId, 9)
-        XCTAssertEqual(post.groupId, "g")
-        XCTAssertEqual(post.senderUser, "u")
-        XCTAssertEqual(post.payload.body, "from the web")
-        XCTAssertEqual(post.payload.id, "p")
-        // Written back in the Android/iOS shape.
-        let written = try XCTUnwrap(JSONSerialization.jsonObject(with: history.encoded()) as? [String: Any])
-        let entry = try XCTUnwrap((written["posts"] as? [[String: Any]])?.first)
-        XCTAssertEqual(entry["message_id"] as? Int, 9)
-        XCTAssertNotNil(entry["post"])
+    /// docs/CLIENT-PROTOCOL.md 1a: every app keeps top-level keys and entries
+    /// it does not use when it merges and re-uploads.
+    func testHistoryMergeKeepsWhatOtherAppsWrote() throws {
+        let server = #"""
+        {"v":1,
+         "future_section":{"a":[1,2.5,true,null,"x"]},
+         "posts":[
+           {"message_id":5,"group_id":"g","sender_user":"u","sender_device":"d","pinned":true,
+            "post":{"v":1,"type":"post","id":"p5","body":"hi","attachments":[],"sent_at":"2026-11-30T10:00:00Z","mood":"glad"}},
+           {"message_id":6,"group_id":"g","sender_user":"u","sender_device":"d","post":{"v":1,"type":"poll","id":"p6"}},
+           {"message_id":7,"group_id":"g","sender_user":"u","sender_device":"d","post":{"v":1,"type":"poll","id":"p7"}},
+           {"groupId":"G","messageId":9,"id":"P","author":"U","body":"old web shape","sentAt":"2026-11-30T10:00:00.000Z"}],
+         "chats":[
+           {"message_id":8,"group_id":"c","sender_user":"u","sender_device":"d","message":{"v":1,"type":"reaction","to":"m1"}}],
+         "terms_keys":{"e1":"AQ==","e2":{"future":"shape"}},
+         "deleted":[7]}
+        """#
+        let theirs = try XCTUnwrap(FeedHistory.decode(Data(server.utf8)))
+        XCTAssertEqual(theirs.posts.map(\.messageId), [5])
+        XCTAssertEqual(theirs.otherPosts.count, 3)
+        XCTAssertEqual(theirs.otherChats.count, 1)
+        XCTAssertEqual(theirs.otherKeys.keys.sorted(), ["future_section"])
+
+        // This phone's history (from its store) has post 5 without the extra
+        // fields and a post of its own. The web's old flat entry is kept as is.
+        var mine = FeedHistory(posts: [entry(5, body: "hi"), entry(10)])
+        mine.termsKeys = ["e3": Data([3])]
+        let merged = mine.merged(with: theirs)
+        let written = try object(merged.encoded())
+
+        XCTAssertEqual(theirs.otherKeys["future_section"],
+                       .object(["a": .array([.int(1), .double(2.5), .bool(true), .null, .string("x")])]))
+        XCTAssertNotNil(written["future_section"])
+        let posts = try XCTUnwrap(written["posts"] as? [[String: Any]])
+        XCTAssertEqual(posts.count, 4)
+        XCTAssertEqual(Set(posts.compactMap { $0["message_id"] as? Int }), [5, 6, 10],
+                       "deleted entries go, unreadable ones stay")
+        XCTAssertTrue(posts.contains { $0["body"] as? String == "old web shape" })
+        let five = try XCTUnwrap(posts.first { $0["message_id"] as? Int == 5 })
+        XCTAssertEqual(five["pinned"] as? Bool, true)
+        XCTAssertEqual((five["post"] as? [String: Any])?["mood"] as? String, "glad")
+        let chats = try XCTUnwrap(written["chats"] as? [[String: Any]])
+        XCTAssertEqual(chats.first?["message_id"] as? Int, 8)
+        let keys = try XCTUnwrap(written["terms_keys"] as? [String: Any])
+        XCTAssertEqual(keys["e1"] as? String, "AQ==")
+        XCTAssertEqual(keys["e3"] as? String, Data([3]).base64EncodedString())
+        XCTAssertEqual((keys["e2"] as? [String: Any])?["future"] as? String, "shape")
+        XCTAssertEqual(written["deleted"] as? [Int], [7])
+
+        // Read back and merged again (the next upload): nothing changes.
+        let again = try XCTUnwrap(FeedHistory.decode(merged.encoded()))
+        XCTAssertEqual(again.otherKeys, theirs.otherKeys)
+        XCTAssertEqual(again.merged(with: theirs), again)
+        XCTAssertEqual(try again.merged(with: theirs).encoded(), try merged.encoded())
+    }
+
+    private func object(_ data: Data) throws -> [String: Any] {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
     // MARK: published device list

@@ -21,8 +21,8 @@ final class SecureJointEventTests: XCTestCase {
 
     func testJointEventAcrossTwoFamilies() async throws {
         let backend = FakeBackend()
-        _ = await backend.createFamily(familyA, members: [alice, ann], admins: [alice])
-        _ = await backend.createFamily(familyB, members: [bob, ben], admins: [bob])
+        _ = await backend.createFamily(familyA, members: [alice, ann], admins: [alice], name: "Breuer")
+        _ = await backend.createFamily(familyB, members: [bob, ben], admins: [bob], name: "Klein")
         let alice1 = try await phone(alice, backend)
         let ann1 = try await phone(ann, backend)
         let bob1 = try await phone(bob, backend)
@@ -47,6 +47,10 @@ final class SecureJointEventTests: XCTestCase {
         let benEvents = try await ben1.events.jointEvents()
         let event = try XCTUnwrap(benEvents.first { $0.id == eventId })
         XCTAssertEqual(Set(event.familyIds), [familyA, familyB])
+        XCTAssertEqual(event.familyNames, [familyA: "Breuer", familyB: "Klein"],
+                       "people who can see the event read the linked families' names")
+        XCTAssertEqual(JointEventRules.familiesText(event, ownNames: [familyB: "Klein"], unknown: "?",
+                                                    and: { "\($0) and \($1)" }), "Breuer and Klein")
         let benAccess = JointEventAccess(event: event, isMember: false, myRoles: [familyB: .adult])
         XCTAssertTrue(benAccess.canJoin)
         XCTAssertFalse(benAccess.canEditSchedule)
@@ -144,6 +148,65 @@ final class SecureJointEventTests: XCTestCase {
             XCTAssertNil(blob.range(of: Data("flowers".utf8)))
             XCTAssertNotEqual(blob, Data(repeating: 9, count: 3000))
         }
+    }
+
+    /// Admins of a linked family delete other people's event posts and their
+    /// photos (`is_group_family_admin`); other members only their own.
+    func testLinkedFamilyAdminsModerateTheEventFeed() async throws {
+        let backend = FakeBackend()
+        _ = await backend.createFamily(familyA, members: [alice, ann], admins: [alice])
+        _ = await backend.createFamily(familyB, members: [bob, ben], admins: [bob])
+        let alice1 = try await phone(alice, backend)
+        let ann1 = try await phone(ann, backend)
+        let bob1 = try await phone(bob, backend)
+        let ben1 = try await phone(ben, backend)
+        let eventId = try await alice1.events.createJointEvent(familyId: familyA, title: "Vort")
+        let code = try await alice1.events.createJointEventLink(eventId: eventId)
+        _ = try await bob1.events.acceptJointEventLink(code: code, familyId: familyB)
+        try await ann1.events.joinJointEvent(eventId: eventId)
+        try await ben1.events.joinJointEvent(eventId: eventId)
+        let groups = try await alice1.core.jointEventGroups(eventId: eventId)
+        let feed = try XCTUnwrap(groups.feed)
+        let chat = try XCTUnwrap(groups.chat)
+        for member in [alice1, ann1, ben1] {
+            _ = try await member.core.syncGroup(id: feed)
+            _ = try await member.core.syncGroup(id: chat)
+        }
+
+        let photo = PreparedImage(full: Data(repeating: 4, count: 2000), width: 2048, height: 1365,
+                                  thumbnail: Data(repeating: 3, count: 200), thumbnailWidth: 400, thumbnailHeight: 267)
+        _ = try await ben1.core.publish(groupId: feed, body: "Not for this feed", images: [photo])
+        let mediaBefore = await backend.media.count
+        XCTAssertEqual(mediaBefore, 2)
+        try await ann1.core.messageArrived(groupId: feed)
+        try await alice1.core.messageArrived(groupId: feed)
+
+        // Ann is an adult in family A: not hers to delete.
+        let annCopy = try await XCTUnwrapAsync(try await ann1.store.posts(groupId: feed, before: nil, limit: 5).first)
+        do {
+            try await ann1.core.deletePost(annCopy)
+            XCTFail("only the sender or an admin of a linked family deletes")
+        } catch {}
+        let mediaAfterAnn = await backend.media.count
+        XCTAssertEqual(mediaAfterAnn, 2)
+
+        // Alice, admin of family A, removes Ben's (family B) post and photos.
+        let aliceCopy = try await XCTUnwrapAsync(try await alice1.store.posts(groupId: feed, before: nil, limit: 5).first)
+        try await alice1.core.deletePost(aliceCopy)
+        let mediaAfterAlice = await backend.media.count
+        XCTAssertEqual(mediaAfterAlice, 0)
+        let benLoaded = try await ben1.store.posts(groupId: feed, before: nil, limit: 5)
+        try await ben1.core.checkDeletions(groupId: feed, posts: benLoaded)
+        let benAfter = try await ben1.store.posts(groupId: feed, before: nil, limit: 5)
+        XCTAssertTrue(benAfter.isEmpty)
+
+        // The rule is for the event feed only, not the event chat.
+        let sent = try await ben1.core.sendChat(groupId: chat, body: "Hello", images: [], replyTo: nil)
+        do {
+            try await alice1.events.deleteMessage(id: sent.messageId)
+            XCTFail("admins do not delete other people's event chat messages")
+        } catch {}
+        try await ben1.events.deleteMessage(id: sent.messageId)
     }
 
     func testRemovedEventMemberLosesTheFeed() async throws {

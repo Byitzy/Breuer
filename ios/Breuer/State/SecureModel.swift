@@ -27,6 +27,9 @@ final class SecureModel {
     /// Bumped on any chat change or when this person joins or leaves a group
     /// (the Chats list reloads).
     private(set) var chatListRevision = 0
+    /// Bumped when joint events, their members or schedules change (the
+    /// Events list and the open event reload).
+    private(set) var eventsRevision = 0
     /// Bumped when keys of tracker entries arrive.
     private(set) var termsRevision = 0
     /// Another person's identity key changed since it was pinned.
@@ -189,8 +192,9 @@ final class SecureModel {
 
     /// Long-running while signed in and set up: Realtime inserts and deletes
     /// of `mls_messages` in every group this person is in (row-level security
-    /// filters them), welcomes for this device, and changes to group
-    /// membership; plus the once-a-minute pass over every local group.
+    /// filters them), welcomes for this device, changes to group membership,
+    /// to chats and their members, and to joint events, their members and
+    /// schedules; plus the once-a-minute pass over every local group.
     func listenEverywhere(familyIds: [UUID] = []) async {
         guard phase == .ready, let deviceId = await core.deviceId else { return }
         let core = core
@@ -202,6 +206,13 @@ final class SecureModel {
                                               filter: .eq("recipient_device", value: deviceId))
         let joined = channel.postgresChange(InsertAction.self, schema: "public", table: "group_members")
         let left = channel.postgresChange(DeleteAction.self, schema: "public", table: "group_members")
+        // Lists only: what changed is read again from the server.
+        let chatChanges = ["chats", "chat_members"].map {
+            channel.postgresChange(AnyAction.self, schema: "public", table: $0)
+        }
+        let eventChanges = ["joint_events", "joint_event_members", "joint_event_schedule"].map {
+            channel.postgresChange(AnyAction.self, schema: "public", table: $0)
+        }
         do {
             try await channel.subscribeWithError()
         } catch {
@@ -246,6 +257,20 @@ final class SecureModel {
                         await core.membershipMayHaveChanged(groupId: groupId)
                     }
                     await MainActor.run { self.chatListRevision += 1 }
+                }
+            }
+            for changes in chatChanges {
+                group.addTask {
+                    for await _ in changes {
+                        await MainActor.run { self.chatListRevision += 1 }
+                    }
+                }
+            }
+            for changes in eventChanges {
+                group.addTask {
+                    for await _ in changes {
+                        await MainActor.run { self.eventsRevision += 1 }
+                    }
                 }
             }
             let families = familyIds.map(\.lowercasedString)

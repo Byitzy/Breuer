@@ -3986,6 +3986,23 @@
         }
       }
     },
+    "events.families.and %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ and %2$@"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ און %2$@"
+          }
+        }
+      }
+    },
     "events.section": {
       "extractionState": "manual",
       "localizations": {

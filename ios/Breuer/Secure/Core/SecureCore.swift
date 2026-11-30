@@ -1105,7 +1105,9 @@ actor SecureCore {
         try await server.deleteMessage(id: post.messageId)
         let paths = post.payload.attachments.map(\.path)
         if !paths.isEmpty {
-            // Storage lets only the uploader delete; an admin's attempt fails quietly.
+            // Storage lets the uploader and the group's family admins (for an
+            // event feed: admins of a linked family) delete; anyone else's
+            // attempt removes nothing.
             try? await server.removeMedia(paths: paths)
         }
         try await store.markDeleted(messageIds: [post.messageId])
