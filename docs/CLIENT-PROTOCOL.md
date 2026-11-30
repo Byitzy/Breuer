@@ -139,6 +139,66 @@ plaintext is UTF-8 JSON:
 - Decrypted posts cached on Android are not encrypted at rest beyond the
   app's private storage (web encrypts its cache; iOS uses file protection).
 
+## 7. Chats (step 5, iOS and Android only)
+
+- Start a chat with `create_chat(member_ids, is_direct)`; it returns the chat
+  and its `mls_groups` row (kind `chat`). The creating device founds the MLS
+  group exactly as in section 2, then reconciliation (section 3) adds every
+  member's phones. Web devices are never added (the server refuses them).
+- Chat message plaintext (UTF-8 JSON):
+  `{"v":1,"type":"chat","id":"<uuid>","body":"text","attachments":[...same as posts...],"reply_to":"<message uuid or null>","sent_at":"<ISO>"}`.
+  Photos go to `encrypted-media/<group_id>/<uuid>` like feed photos.
+- Group chat name: an application message
+  `{"v":1,"type":"chat_title","title":"..."}`; the newest one wins. Direct
+  chats have no title (show the other person's name). The server never sees
+  titles.
+- Leaving: `leave_chat`; remaining devices remove the leaver's devices by
+  reconciliation. Adding: `add_chat_member` (same sharing rule as creation).
+- Chats list: each chat shows its title (or the other person), last message
+  preview and time from the local store, unread count kept locally.
+
+## 8. Joint events (step 6, all apps)
+
+- An admin creates the event (`create_joint_event`), shares a link code
+  (`create_joint_event_link`); an admin of the other family accepts it with
+  `accept_joint_event_link(code, their_family_id)`.
+- Members of either family see the event under a new "Events" section and
+  tap "Join" (`join_joint_event`); "Leave" with `leave_joint_event`.
+- Each event has a **schedule** (`joint_event_schedule`, server-readable like
+  the calendar, shown with Hebrew dates), an **event feed** (group kind
+  `event_feed`, same post format as section 5) and an **event chat** (kind
+  `event_chat`, same format as section 7, phones only).
+- Admins of a linked family can remove members and archive the event;
+  archived events are read-only.
+
+## 9. "Good terms" tracker (step 6b, all apps)
+
+- Shown only when the family has it on (`family_settings.terms_tracker_enabled`);
+  admins toggle it with `set_terms_tracker`.
+- Entry plaintext (UTF-8 JSON):
+  `{"v":1,"type":"terms","entry_id":"<uuid>","subject_user":"<uuid>","status":"great|fine|cool|not_talking|complicated","note":"...","since":"YYYY-MM-DD"}`.
+- Encryption, by audience chosen per entry:
+  - **Only me (`self`):** `encrypt_attachment(entry JSON)` gives a ciphertext
+    and a key. Store the ciphertext in `terms_entries` (audience `self`, no
+    group). Keep the key in the person's encrypted backup history under
+    `"terms_keys": {"<terms_entries id>": "<base64 AttachmentKey>"}` so all
+    their devices can read it.
+  - **Me and them (`pair`), Whole family (`family`), People I'm on good terms
+    with (`circle`):** same attachment encryption for the row's ciphertext;
+    the key travels as an MLS application message in the audience group:
+    `{"v":1,"type":"terms_key","entry_id":"<terms_entries id>","key":"<base64>"}`.
+    Devices keep received keys locally (and in their backup).
+  - Pair group: `create_pair_group(family_id, other_user)`; circle group:
+    `create_circle_group(family_id)` then `set_circle_members` with everyone
+    whose newest entry from this author is `great` or `fine`. Update the
+    circle when statuses change.
+- Updating an entry: new ciphertext with a new key (a new `terms_key`
+  message); deleting: delete the row.
+- The UI must explain plainly, when "People I'm on good terms with" is
+  chosen, that everyone on that list can see who else is on it.
+- Statuses are labelled in English and Yiddish; never shown to anyone outside
+  the chosen audience; nobody is notified about entries.
+
 ## 6. Platform rules
 
 - Web: a trusted device for the family feed only. It never claims key
