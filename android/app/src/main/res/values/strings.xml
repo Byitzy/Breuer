@@ -310,6 +310,8 @@
     <string name="event_members_only_body">The feed and chat are end-to-end encrypted for the people who joined the event. Join to see them.</string>
     <string name="event_feed_placeholder">Share something with everyone at the event</string>
     <string name="event_feed_empty">No posts yet.</string>
+    <string name="event_feed_delete_body">It will be removed for everyone in the event.</string>
+    <string name="names_and">%1$s and %2$s</string>
     <string name="event_feed_waiting_body">This phone is set up. Another phone at the event adds it automatically the next time it is online.</string>
     <string name="event_families">Families</string>
     <string name="event_other_family">Another family</string>

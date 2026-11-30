@@ -286,6 +286,8 @@
     <string name="event_members_only_body">די נייעס און דער שמועס זענען פארשלאסן פון איין עק ביזן צווייטן פאר די וואס האבן זיך אנגעשלאסן צו דער שמחה. שליסט אייך אן כדי זיי צו זען.</string>
     <string name="event_feed_placeholder">טיילט עפעס מיט אלע ביי דער שמחה</string>
     <string name="event_feed_empty">נאך קיין פאסטס נישטא.</string>
+    <string name="event_feed_delete_body">עס וועט אויסגעמעקט ווערן פאר יעדן אין דער שמחה.</string>
+    <string name="names_and">%1$s און %2$s</string>
     <string name="event_feed_waiting_body">דער טעלעפאן איז איינגעשטעלט. אן אנדער טעלעפאן ביי דער שמחה וועט אים אליין צולייגן ווען ער איז נעקסטע מאל אנליין.</string>
     <string name="event_families">משפחות</string>
     <string name="event_other_family">אן אנדער משפחה</string>

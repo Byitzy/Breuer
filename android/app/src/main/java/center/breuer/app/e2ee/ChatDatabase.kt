@@ -10,6 +10,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
@@ -36,7 +38,14 @@ data class ChatMessageEntity(
 )
 
 @Entity(tableName = "chat_titles")
-data class ChatTitleEntity(@PrimaryKey val groupId: String, val title: String, val messageId: Long)
+data class ChatTitleEntity(
+    @PrimaryKey val groupId: String,
+    val title: String,
+    val messageId: Long,
+    /** Who set the title (kept for the encrypted backup); empty for titles stored before version 2. */
+    @ColumnInfo(defaultValue = "") val senderUser: String = "",
+    @ColumnInfo(defaultValue = "") val senderDevice: String = "",
+)
 
 @Entity(tableName = "chat_read")
 data class ChatReadEntity(@PrimaryKey val groupId: String, val lastReadMessageId: Long)
@@ -103,6 +112,12 @@ interface ChatDao {
     @Query("SELECT * FROM chat_titles")
     fun observeTitles(): Flow<List<ChatTitleEntity>>
 
+    @Query("SELECT * FROM chat_titles ORDER BY messageId")
+    suspend fun allTitles(): List<ChatTitleEntity>
+
+    @Query("SELECT * FROM chat_messages ORDER BY messageId")
+    suspend fun allMessages(): List<ChatMessageEntity>
+
     /** Newest first, the first [limit] messages. */
     @Query("SELECT * FROM chat_messages WHERE groupId = :groupId ORDER BY messageId DESC LIMIT :limit")
     fun observe(groupId: String, limit: Int): Flow<List<ChatMessageEntity>>
@@ -127,15 +142,25 @@ interface ChatDao {
 
 @Database(
     entities = [ChatMessageEntity::class, ChatTitleEntity::class, ChatReadEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class ChatDatabase : RoomDatabase() {
     abstract fun chats(): ChatDao
 
     companion object {
+        /** Version 2: chat titles remember who set them (the backup carries the sender). */
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE chat_titles ADD COLUMN senderUser TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE chat_titles ADD COLUMN senderDevice TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun open(context: Context, userId: String): ChatDatabase =
-            Room.databaseBuilder(context, ChatDatabase::class.java, "chats-$userId.db").build()
+            Room.databaseBuilder(context, ChatDatabase::class.java, "chats-$userId.db")
+                .addMigrations(MIGRATION_1_2)
+                .build()
     }
 }
 
@@ -148,12 +173,19 @@ class RoomChatStore(private val dao: ChatDao) : ChatStore {
         messageIds.chunked(500).forEach { dao.delete(groupId, it) }
     }
 
-    override suspend fun setTitle(groupId: String, title: String, messageId: Long) = titleLock.withLock {
-        val old = dao.title(groupId)
-        if (old == null || old.messageId <= messageId) dao.upsertTitle(ChatTitleEntity(groupId, title, messageId))
+    override suspend fun setTitle(title: StoredChatTitle) = titleLock.withLock {
+        val old = dao.title(title.groupId)
+        if (old == null || old.messageId <= title.messageId) {
+            dao.upsertTitle(ChatTitleEntity(title.groupId, title.title, title.messageId, title.senderUser, title.senderDevice))
+        }
     }
 
     override suspend fun title(groupId: String): String? = dao.title(groupId)?.title
+
+    override suspend fun allMessages(): List<StoredChatMessage> = dao.allMessages().map { it.toStored() }
+
+    override suspend fun allTitles(): List<StoredChatTitle> =
+        dao.allTitles().map { StoredChatTitle(it.groupId, it.messageId, it.title, it.senderUser, it.senderDevice) }
 
     override suspend fun recentIds(groupId: String, limit: Int) = dao.recentIds(groupId, limit)
 
@@ -163,8 +195,7 @@ class RoomChatStore(private val dao: ChatDao) : ChatStore {
         dao.deleteRead(groupId)
     }
 
-    /** Marks everything up to [messageId] as read (never goes back). */
-    suspend fun markRead(groupId: String, messageId: Long) {
+    override suspend fun markRead(groupId: String, messageId: Long) {
         val old = dao.read(groupId)?.lastReadMessageId ?: 0L
         if (messageId > old) dao.upsertRead(ChatReadEntity(groupId, messageId))
     }

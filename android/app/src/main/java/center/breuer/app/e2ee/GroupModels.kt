@@ -138,6 +138,15 @@ data class StoredChatMessage(
     val payload: ChatPayload,
 )
 
+/** A group chat's newest title as kept on this device, with the message that set it. */
+data class StoredChatTitle(
+    val groupId: String,
+    val messageId: Long,
+    val title: String,
+    val senderUser: String,
+    val senderDevice: String,
+)
+
 /** Local store of decrypted chat messages and titles (Room on the phone, memory in tests). */
 interface ChatStore {
     suspend fun upsertMessage(message: StoredChatMessage)
@@ -145,9 +154,18 @@ interface ChatStore {
     suspend fun deleteMessages(groupId: String, messageIds: Collection<Long>)
 
     /** Keeps the title with the highest message id (the newest wins). */
-    suspend fun setTitle(groupId: String, title: String, messageId: Long)
+    suspend fun setTitle(title: StoredChatTitle)
 
     suspend fun title(groupId: String): String?
+
+    /** Every stored message, for the encrypted backup. */
+    suspend fun allMessages(): List<StoredChatMessage>
+
+    /** Every chat's current title, for the encrypted backup. */
+    suspend fun allTitles(): List<StoredChatTitle>
+
+    /** Marks everything up to [messageId] as read (never goes back). */
+    suspend fun markRead(groupId: String, messageId: Long)
 
     suspend fun recentIds(groupId: String, limit: Int): List<Long>
 
@@ -158,7 +176,8 @@ interface ChatStore {
 /** In-memory [ChatStore] (tests; also the default when none is given). */
 class MemoryChatStore : ChatStore {
     val messages = ConcurrentSkipListMap<Long, StoredChatMessage>()
-    val titles = ConcurrentHashMap<String, Pair<String, Long>>()
+    val titles = ConcurrentHashMap<String, StoredChatTitle>()
+    val read = ConcurrentHashMap<String, Long>()
 
     override suspend fun upsertMessage(message: StoredChatMessage) {
         messages[message.messageId] = message
@@ -168,11 +187,19 @@ class MemoryChatStore : ChatStore {
         messageIds.forEach { id -> if (messages[id]?.groupId == groupId) messages.remove(id) }
     }
 
-    override suspend fun setTitle(groupId: String, title: String, messageId: Long) {
-        titles.compute(groupId) { _, old -> if (old == null || old.second <= messageId) title to messageId else old }
+    override suspend fun setTitle(title: StoredChatTitle) {
+        titles.compute(title.groupId) { _, old -> if (old == null || old.messageId <= title.messageId) title else old }
     }
 
-    override suspend fun title(groupId: String): String? = titles[groupId]?.first
+    override suspend fun title(groupId: String): String? = titles[groupId]?.title
+
+    override suspend fun allMessages() = messages.values.toList()
+
+    override suspend fun allTitles() = titles.values.sortedBy { it.messageId }
+
+    override suspend fun markRead(groupId: String, messageId: Long) {
+        read.merge(groupId, messageId, ::maxOf)
+    }
 
     override suspend fun recentIds(groupId: String, limit: Int) =
         messages.values.filter { it.groupId == groupId }.map { it.messageId }.sortedDescending().take(limit)
@@ -180,6 +207,7 @@ class MemoryChatStore : ChatStore {
     override suspend fun forget(groupId: String) {
         messages.values.removeIf { it.groupId == groupId }
         titles.remove(groupId)
+        read.remove(groupId)
     }
 
     fun bodies(groupId: String) = messages.values.filter { it.groupId == groupId }.map { it.payload.body }
@@ -201,8 +229,14 @@ data class JointEventRow(
     val families: List<String>,
     /** User ids of event members. */
     val members: List<String>,
+    /** Names of the linked families the person may read (family id to name). */
+    val familyNames: Map<String, String> = emptyMap(),
 ) {
     val archived get() = status == "archived"
+
+    /** The linked families' names in link order, or null while any of them cannot be read. */
+    fun familyNamesInOrder(): List<String>? =
+        families.map { familyNames[it] ?: return null }.takeIf { it.isNotEmpty() }
 }
 
 data class TermsEntryRow(

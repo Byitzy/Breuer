@@ -66,12 +66,18 @@ interface FeedStore {
     suspend fun all(): List<StoredPost>
 }
 
-/** History inside the encrypted backup (opaque to the crypto core). */
+/**
+ * History inside the encrypted backup (opaque to the crypto core), one shape
+ * for every app (docs/CLIENT-PROTOCOL.md, section 1a). The engine merges it
+ * as JSON so top-level keys and entries this app does not use are kept.
+ */
 @Serializable
 data class BackupHistory(
     val v: Int = 1,
     val posts: List<BackupPost> = emptyList(),
-    /** `mls_messages` ids of deleted posts, so a merge does not bring them back. */
+    /** Chat messages and chat titles (phones only; the web has no chats). */
+    val chats: List<BackupChat> = emptyList(),
+    /** `mls_messages` ids of deleted posts and chat messages, so a merge does not bring them back. */
     val deleted: List<Long> = emptyList(),
     /**
      * Keys of good-terms entries (`terms_entries` id to base64 AttachmentKey):
@@ -88,4 +94,14 @@ data class BackupPost(
     @SerialName("sender_user") val senderUser: String,
     @SerialName("sender_device") val senderDevice: String,
     val post: PostPayload,
+)
+
+/** A chat message or chat title in the backup; [message] is the `chat` or `chat_title` JSON as sent. */
+@Serializable
+data class BackupChat(
+    @SerialName("message_id") val messageId: Long,
+    @SerialName("group_id") val groupId: String,
+    @SerialName("sender_user") val senderUser: String,
+    @SerialName("sender_device") val senderDevice: String = "",
+    val message: kotlinx.serialization.json.JsonObject,
 )

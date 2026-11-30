@@ -88,7 +88,11 @@ class E2eeManager(
     private val _allGroups = MutableStateFlow<Map<String, GroupInfo>>(emptyMap())
     val allGroups: StateFlow<Map<String, GroupInfo>> = _allGroups.asStateFlow()
 
-    /** Ticks when the person's groups change (a chat or event added or left), so lists reload. */
+    /**
+     * Ticks when the person's groups, chats or joint events change (a chat or
+     * event added or left, someone joining or leaving, a schedule edit), so
+     * lists and screens reload.
+     */
     private val _changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val changes: SharedFlow<Unit> = _changes.asSharedFlow()
 
@@ -254,9 +258,10 @@ class E2eeManager(
 
     /**
      * Realtime: new messages in any of the person's groups (row-level
-     * security limits what arrives), deletions, welcomes for this device and
+     * security limits what arrives), deletions, welcomes for this device,
      * group membership changes (someone joined or left a family, chat, event
-     * or circle).
+     * or circle), and changes to chats, chat members, joint events, their
+     * members and their schedules, so lists refresh by themselves.
      */
     private suspend fun subscribe(): Unit = subscribeLock.withLock {
         channels.forEach { ch -> runCatching { client.realtime.removeChannel(ch) } }
@@ -270,6 +275,9 @@ class E2eeManager(
                 filter("recipient_device", FilterOperator.EQ, engine.deviceId)
             }
             val membership = ch.postgresChangeFlow<PostgresAction>(schema = "public") { table = "group_members" }
+            // Chats and joint events: the rows the person may see (row-level security).
+            val listTables = LIST_TABLES.map { t -> ch.postgresChangeFlow<PostgresAction>(schema = "public") { table = t } }
+            val schedule = ch.postgresChangeFlow<PostgresAction>(schema = "public") { table = "joint_event_schedule" }
             scope.launch {
                 inserts.catch { }.collect { action ->
                     val gid = action.record["group_id"]?.jsonPrimitive?.contentOrNull ?: return@collect
@@ -305,6 +313,18 @@ class E2eeManager(
                     reconcileAll(force = true)
                     runCatching { engine.resendTermsKeys() }.onFailure(::rethrowCancel)
                 }
+            }
+            for (flow in listTables) {
+                scope.launch {
+                    flow.catch { }.collect {
+                        refreshGroups()
+                        _changes.tryEmit(Unit)
+                    }
+                }
+            }
+            scope.launch {
+                // Schedule edits change no group: only the screens reload.
+                schedule.catch { }.collect { _changes.tryEmit(Unit) }
             }
             ch.subscribe()
             channels += ch
@@ -491,6 +511,9 @@ class E2eeManager(
         private const val RECONCILE_INTERVAL_MS = 60_000L
         private const val RECONCILE_JITTER_MS = 20_000L
         private const val NUDGE_DELAY_MS = 15_000L
+
+        /** Published for realtime by supabase/migrations/20261130000005_realtime_chats_and_events.sql. */
+        private val LIST_TABLES = listOf("chats", "chat_members", "joint_events", "joint_event_members")
 
         private fun deviceLabel(): String {
             val maker = Build.MANUFACTURER.orEmpty().replaceFirstChar { it.uppercase() }

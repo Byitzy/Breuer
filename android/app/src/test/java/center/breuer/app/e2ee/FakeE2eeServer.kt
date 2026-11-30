@@ -12,7 +12,10 @@ import java.util.UUID
  * create_chat / add_chat_member / leave_chat (can_chat_with), joint events
  * (create, link codes, accept, join, leave, remove, archive), the tracker
  * setting, terms_entries row-level security, create_pair_group,
- * create_circle_group and set_circle_members. Every byte string clients
+ * create_circle_group and set_circle_members; deleting application messages
+ * and their media (the sender, a family admin, or for an event feed an admin
+ * of a linked family: is_group_family_admin) and family names readable by
+ * people who share a joint event with the family. Every byte string clients
  * send is recorded in [seen] so tests can check the server never gets
  * plaintext.
  */
@@ -73,6 +76,9 @@ class FakeBackend {
 
     /** family id to (user id to role). */
     val familyMembers = HashMap<String, LinkedHashMap<String, String>>()
+
+    /** family id to its name. */
+    val familyNames = HashMap<String, String>()
     val chats = LinkedHashMap<String, Chat>()
     val events = LinkedHashMap<String, JointEvent>()
     val eventLinks = HashMap<String, EventLink>()
@@ -89,8 +95,9 @@ class FakeBackend {
     var staleGroupReadFor: String? = null
 
     /** A family and its family group (the server's trigger); returns the group id. */
-    fun createFamily(familyId: String = UUID.randomUUID().toString()): String {
+    fun createFamily(familyId: String = UUID.randomUUID().toString(), name: String = "Family"): String {
         familyMembers[familyId] = LinkedHashMap()
+        familyNames[familyId] = name
         return newGroup("family", familyId = familyId).id
     }
 
@@ -153,6 +160,23 @@ class FakeBackend {
 
     fun isLinkedFamilyAdmin(user: String, eventId: String) =
         events[eventId]?.families?.any { isFamilyAdmin(user, it) } == true
+
+    /** is_group_family_admin: an admin of the group's family, or for an event feed of a family linked to the event. */
+    fun isGroupFamilyAdmin(user: String, groupId: String): Boolean {
+        val g = groups[groupId] ?: return false
+        return when (g.kind) {
+            "family" -> g.familyId != null && isFamilyAdmin(user, g.familyId)
+            "event_feed" -> g.eventId != null && isLinkedFamilyAdmin(user, g.eventId)
+            else -> false
+        }
+    }
+
+    fun canSeeJointEvent(user: String, eventId: String) =
+        events[eventId]?.let { user in it.members || isLinkedFamilyMember(user, eventId) } == true
+
+    /** families row-level security: members, and people who can see a joint event the family is linked to. */
+    fun canReadFamilyName(user: String, familyId: String) = isFamilyMember(user, familyId) ||
+        events.values.any { familyId in it.families && canSeeJointEvent(user, it.id) }
 
     fun eventGroups(eventId: String) = groups.values.filter { it.eventId == eventId }
 
@@ -295,7 +319,7 @@ class FakeE2eeServer(private val b: FakeBackend, private val me: String) : E2eeS
 
     override suspend fun deleteMessage(id: Long) = synchronized(b) {
         val m = b.messages.first { it.id == id }
-        check(m.kind == "application" && m.senderUser == me) { "not allowed" }
+        check(m.kind == "application" && (m.senderUser == me || b.isGroupFamilyAdmin(me, m.groupId))) { "not allowed" }
         b.messages.remove(m)
         Unit
     }
@@ -351,7 +375,10 @@ class FakeE2eeServer(private val b: FakeBackend, private val me: String) : E2eeS
     }
 
     override suspend fun deleteMedia(paths: List<String>) = synchronized(b) {
-        paths.forEach { p -> if (b.media[p]?.owner == me) b.media.remove(p) }
+        paths.forEach { p ->
+            val m = b.media[p] ?: return@forEach
+            if (m.owner == me || b.isGroupFamilyAdmin(me, p.substringBefore('/'))) b.media.remove(p)
+        }
     }
 
     // ---- Steps 5 to 6b ------------------------------------------------------------------
@@ -476,8 +503,11 @@ class FakeE2eeServer(private val b: FakeBackend, private val me: String) : E2eeS
     }
 
     override suspend fun jointEvents() = synchronized(b) {
-        b.events.values.filter { me in it.members || b.isLinkedFamilyMember(me, it.id) }.map {
-            JointEventRow(it.id, it.title, it.status, it.createdByFamily, null, it.families.toList(), it.members.toList())
+        b.events.values.filter { b.canSeeJointEvent(me, it.id) }.map { e ->
+            JointEventRow(
+                e.id, e.title, e.status, e.createdByFamily, null, e.families.toList(), e.members.toList(),
+                familyNames = e.families.filter { b.canReadFamilyName(me, it) }.associateWith { b.familyNames.getValue(it) },
+            )
         }
     }
 

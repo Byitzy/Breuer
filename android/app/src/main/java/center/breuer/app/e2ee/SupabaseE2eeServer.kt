@@ -246,8 +246,9 @@ class SupabaseE2eeServer(private val client: SupabaseClient) : E2eeServer {
 
     override suspend fun deleteMedia(paths: List<String>) {
         if (paths.isEmpty()) return
-        // Only the uploader may delete; a family admin deleting someone else's
-        // post leaves ciphertext behind that nobody can read without the post.
+        // The uploader, or an admin of the group's family (for an event feed: of
+        // a family linked to the event), may delete. Anything left behind is
+        // ciphertext nobody can read without the post.
         runCatching { client.storage.from(MEDIA_BUCKET).delete(paths) }
     }
 
@@ -334,18 +335,25 @@ class SupabaseE2eeServer(private val client: SupabaseClient) : E2eeServer {
 
     override suspend fun jointEvents(): List<JointEventRow> =
         client.from("joint_events").select(
-            Columns.raw("id, title, status, created_by_family, created_at, joint_event_families(family_id), joint_event_members(user_id)"),
+            Columns.raw(
+                "id, title, status, created_by_family, created_at, " +
+                    "joint_event_families(family_id, linked_at, families(name)), joint_event_members(user_id)",
+            ),
         ) {
             order("created_at", Order.DESCENDING)
         }.decodeList<JointEventJson>().map { e ->
+            // Linked families in the order they were linked (the creating family first).
+            val linked = e.families.sortedBy { it.linkedAt.orEmpty() }
             JointEventRow(
                 id = e.id,
                 title = e.title,
                 status = e.status,
                 createdByFamily = e.createdByFamily,
                 createdAt = e.createdAt,
-                families = e.families.map { it.familyId },
+                families = linked.map { it.familyId },
                 members = e.members.map { it.userId },
+                // Anyone who can see the event may read the linked families' names.
+                familyNames = linked.mapNotNull { f -> f.family?.name?.takeIf { it.isNotBlank() }?.let { f.familyId to it } }.toMap(),
             )
         }
 
@@ -515,7 +523,14 @@ private data class ChatRowJson(
 )
 
 @Serializable
-private data class FamilyIdJson(@SerialName("family_id") val familyId: String)
+private data class FamilyNameJson(val name: String? = null)
+
+@Serializable
+private data class LinkedFamilyJson(
+    @SerialName("family_id") val familyId: String,
+    @SerialName("linked_at") val linkedAt: String? = null,
+    @SerialName("families") val family: FamilyNameJson? = null,
+)
 
 @Serializable
 private data class JointEventJson(
@@ -524,7 +539,7 @@ private data class JointEventJson(
     val status: String,
     @SerialName("created_by_family") val createdByFamily: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
-    @SerialName("joint_event_families") val families: List<FamilyIdJson> = emptyList(),
+    @SerialName("joint_event_families") val families: List<LinkedFamilyJson> = emptyList(),
     @SerialName("joint_event_members") val members: List<UserIdJson> = emptyList(),
 )
 

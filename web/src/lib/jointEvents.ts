@@ -51,6 +51,34 @@ export async function loadEvents(): Promise<EventSummary[]> {
   });
 }
 
+let channelSeq = 0;
+
+/**
+ * Calls `onChange` whenever a joint event, its members or (with `eventId`)
+ * its schedule change on the server. Row-level security decides which rows
+ * reach this person. Returns the unsubscribe function.
+ */
+export function subscribeJointEvents(onChange: () => void, opts: { eventId?: string } = {}): () => void {
+  const sb = supabase();
+  const name = opts.eventId ? `joint-event-schedule:${opts.eventId}` : "joint-events";
+  let channel = sb.channel(`${name}:${++channelSeq}`);
+  if (opts.eventId) {
+    channel = channel.on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "joint_event_schedule", filter: `event_id=eq.${opts.eventId}` },
+      () => onChange(),
+    );
+  } else {
+    channel = channel
+      .on("postgres_changes", { event: "*", schema: "public", table: "joint_events" }, () => onChange())
+      .on("postgres_changes", { event: "*", schema: "public", table: "joint_event_members" }, () => onChange());
+  }
+  channel.subscribe();
+  return () => {
+    void sb.removeChannel(channel);
+  };
+}
+
 /** "Breuer", "Breuer and Klein", "Breuer, Klein and Weiss". */
 export function joinNames(names: string[], and: (first: string, last: string) => string): string {
   if (names.length < 2) return names[0] ?? "";

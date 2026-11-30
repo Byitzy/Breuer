@@ -146,6 +146,8 @@ class EventViewModel(
                 mine.firstOrNull { it.kind == GroupKind.EVENT_FEED }?.id to mine.firstOrNull { it.kind == GroupKind.EVENT_CHAT }?.id
             }.collect { (feed, chat) -> _state.update { it.copy(feedGroupId = feed, chatGroupId = chat) } }
         }
+        // Realtime: members joining or leaving, schedule edits, archiving.
+        viewModelScope.launch { manager.changes.collect { load() } }
         load()
     }
 
@@ -332,6 +334,14 @@ fun EventScreen(
                     modifier = Modifier.padding(24.dp),
                 )
                 else -> Column(Modifier.fillMaxSize()) {
+                    Text(
+                        familyNamesText(event),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
                     if (event.archived) {
                         Text(
                             stringResource(R.string.event_archived_note),
@@ -368,7 +378,7 @@ fun EventScreen(
                                     val feedVm = keyedViewModel("event-feed-$gid-$userId") {
                                         EventFeedViewModel(container.repository, manager, container.appContext, gid, userId)
                                     }
-                                    EventFeed(feedVm, readOnly = event.archived)
+                                    EventFeed(feedVm, readOnly = event.archived, canModerate = vm.canAdmin(event))
                                 }
                             }
                             EventTab.CHAT -> {
@@ -533,7 +543,7 @@ private fun MembersTab(vm: EventViewModel, event: JointEventRow, names: Map<Stri
         item(key = "families") {
             Text(stringResource(R.string.event_families), style = MaterialTheme.typography.titleMedium)
             event.families.forEach { f ->
-                Text(vm.familyName(f) ?: stringResource(R.string.event_other_family), style = MaterialTheme.typography.bodyLarge)
+                Text(event.familyNames[f] ?: vm.familyName(f) ?: stringResource(R.string.event_other_family), style = MaterialTheme.typography.bodyLarge)
             }
             Spacer(Modifier.size(12.dp))
             Text(stringResource(R.string.event_tab_members), style = MaterialTheme.typography.titleMedium)

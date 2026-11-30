@@ -28,6 +28,7 @@ import {
   loadNames,
   loadSchedule,
   removeJointEventMember,
+  subscribeJointEvents,
   type EventSummary,
 } from "@/lib/jointEvents";
 import { supabase } from "@/lib/supabase";
@@ -51,6 +52,9 @@ export function EventsView() {
       cancelled = true;
     };
   }, [version, id]);
+
+  // Events, their members and archiving change on other devices too.
+  useEffect(() => subscribeJointEvents(reload), [reload]);
 
   if (!events) return error ? <ErrorText>{error}</ErrorText> : <Spinner />;
   if (id) return <EventDetail key={id} event={events.find((e) => e.id === id) ?? null} reload={reload} />;
@@ -501,6 +505,8 @@ function Schedule({ eventId, canEdit }: { eventId: string; canEdit: boolean }) {
       cancelled = true;
     };
   }, [eventId, version]);
+
+  useEffect(() => subscribeJointEvents(() => setVersion((v) => v + 1), { eventId }), [eventId]);
 
   async function remove(item: JointScheduleItem) {
     if (!confirm(t("confirm_delete_event", { title: item.title }))) return;

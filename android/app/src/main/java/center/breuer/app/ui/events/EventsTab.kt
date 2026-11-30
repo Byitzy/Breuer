@@ -56,6 +56,7 @@ import center.breuer.app.ui.LoadingBox
 import center.breuer.app.ui.keyedViewModel
 import center.breuer.app.ui.main.FamilyContext
 import center.breuer.app.ui.toMessageRes
+import center.breuer.app.util.joinNames
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -247,7 +248,7 @@ private fun EventCard(event: JointEventRow, userId: String, myFamilies: Map<Stri
                 Text(stringResource(R.string.events_with_family, mine.joinToString(", ")), style = MaterialTheme.typography.bodyMedium)
             }
             Text(
-                pluralStringResource(R.plurals.events_families, event.families.size, event.families.size) + "  " +
+                familyNamesText(event) + "  " +
                     pluralStringResource(R.plurals.events_members, event.members.size, event.members.size),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -259,6 +260,15 @@ private fun EventCard(event: JointEventRow, userId: String, myFamilies: Map<Stri
             )
         }
     }
+}
+
+/** The linked families by name ("Breuer and Klein"); the count while some name cannot be read. */
+@Composable
+fun familyNamesText(event: JointEventRow): String {
+    val names = event.familyNamesInOrder()
+        ?: return pluralStringResource(R.plurals.events_families, event.families.size, event.families.size)
+    val pattern = stringResource(R.string.names_and)
+    return joinNames(names) { first, last -> String.format(pattern, first, last) }
 }
 
 @Composable

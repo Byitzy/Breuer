@@ -141,8 +141,12 @@ class EventFeedViewModel(
     }
 }
 
+/**
+ * [canModerate]: the person is an admin of a family linked to the event, so
+ * they may remove anyone's post and its photos (the server allows it).
+ */
 @Composable
-fun EventFeed(vm: EventFeedViewModel, readOnly: Boolean) {
+fun EventFeed(vm: EventFeedViewModel, readOnly: Boolean, canModerate: Boolean) {
     val state by vm.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val errorText = state.errorRes?.let { stringResource(it) }
@@ -211,7 +215,7 @@ fun EventFeed(vm: EventFeedViewModel, readOnly: Boolean) {
                     post = post,
                     manager = vm.manager,
                     authorName = state.names[post.senderUser]?.ifBlank { null } ?: unknown,
-                    canDelete = post.senderUser == vm.userId && !readOnly,
+                    canDelete = (post.senderUser == vm.userId || canModerate) && !readOnly,
                     onDelete = { pendingDelete = post },
                     onOpenPhoto = { openPhoto = it },
                 )
@@ -222,7 +226,7 @@ fun EventFeed(vm: EventFeedViewModel, readOnly: Boolean) {
     pendingDelete?.let { post ->
         ConfirmDialog(
             title = stringResource(R.string.feed_delete_title),
-            text = stringResource(R.string.feed_delete_body),
+            text = stringResource(R.string.event_feed_delete_body),
             confirmLabel = stringResource(R.string.action_delete),
             onConfirm = { vm.delete(post) },
             onDismiss = { pendingDelete = null },

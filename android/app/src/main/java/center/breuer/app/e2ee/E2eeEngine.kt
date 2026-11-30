@@ -21,6 +21,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import java.nio.ByteBuffer
 import java.time.Instant
@@ -565,6 +567,7 @@ class E2eeEngine(
                 val payload = runCatching { E2eeJson.decodeFromString(ChatPayload.serializer(), text) }.getOrNull() ?: return false
                 if (!payload.isValidFor(groupId)) return false
                 chats.upsertMessage(StoredChatMessage(groupId, messageId, senderUser, senderDevice, payload))
+                meta = meta.copy(backupDirty = true)
                 return true
             }
             "chat_title" -> {
@@ -572,7 +575,8 @@ class E2eeEngine(
                 val payload = runCatching { E2eeJson.decodeFromString(ChatTitlePayload.serializer(), text) }.getOrNull() ?: return false
                 val title = payload.title.trim()
                 if (title.isEmpty() || title.length > MAX_CHAT_TITLE) return false
-                chats.setTitle(groupId, title, messageId)
+                chats.setTitle(StoredChatTitle(groupId, messageId, title, senderUser, senderDevice))
+                meta = meta.copy(backupDirty = true)
                 return false
             }
             "terms_key" -> {
@@ -687,7 +691,10 @@ class E2eeEngine(
                 if (kindLocked(groupId) == GroupKind.CHAT && groupId !in meta.blockedGroups) {
                     chats.title(groupId)?.let { title ->
                         runCatching { sendApplicationLocked(groupId, encodeTitle(title)) }
-                            .onSuccess { posted -> chats.setTitle(groupId, title, posted.id) }
+                            .onSuccess { posted ->
+                                chats.setTitle(StoredChatTitle(groupId, posted.id, title, userId, meta.deviceId))
+                                meta = meta.copy(backupDirty = true)
+                            }
                             .onFailure { if (it is CancellationException) throw it }
                     }
                 }
@@ -799,6 +806,7 @@ class E2eeEngine(
         val result = sendApplicationLocked(groupId, plaintext)
         val stored = StoredChatMessage(groupId, result.id, userId, meta.deviceId, payload)
         chats.upsertMessage(stored)
+        meta = meta.copy(backupDirty = true)
         saveLocked()
         stored
     }
@@ -809,7 +817,8 @@ class E2eeEngine(
         require(clean.isNotEmpty())
         check(kindLocked(groupId) == GroupKind.CHAT) { "not a group chat" }
         val posted = sendApplicationLocked(groupId, encodeTitle(clean))
-        chats.setTitle(groupId, clean, posted.id)
+        chats.setTitle(StoredChatTitle(groupId, posted.id, clean, userId, meta.deviceId))
+        meta = meta.copy(backupDirty = true)
         saveLocked()
     }
 
@@ -984,7 +993,7 @@ class E2eeEngine(
         return decryptAttachment(server.downloadMedia(attachment.path), key)
     }
 
-    /** Deletes a post for everyone (author or family admin) and its files. */
+    /** Deletes a post for everyone and its files: the author, a family admin, or for an event feed an admin of a linked family. */
     suspend fun deletePost(post: StoredPost) {
         server.deleteMessage(post.messageId)
         server.deleteMedia(post.payload.attachments.map { it.path })
@@ -995,23 +1004,25 @@ class E2eeEngine(
         }
     }
 
-    /** Drops local posts whose `mls_messages` row is gone (deleted on another device). */
+    /** Drops local posts and chat messages whose `mls_messages` row is gone (deleted on another device). */
     suspend fun syncDeletions(groupId: String, window: Int = 200) {
-        val ids = feed.recentIds(groupId, window)
+        val ids = (feed.recentIds(groupId, window) + chats.recentIds(groupId, window)).distinct()
         if (ids.isEmpty()) return
         val alive = server.existingMessageIds(groupId, ids)
         val gone = ids.filter { it !in alive }
         if (gone.isEmpty()) return
         op {
             feed.delete(groupId, gone)
+            chats.deleteMessages(groupId, gone)
             recordDeletion(groupId, gone)
             saveLocked()
         }
     }
 
-    /** A post deleted elsewhere, reported by realtime. */
+    /** A post or chat message deleted elsewhere, reported by realtime. */
     suspend fun onMessageDeleted(groupId: String, messageId: Long) = op {
         feed.delete(groupId, listOf(messageId))
+        chats.deleteMessages(groupId, listOf(messageId))
         recordDeletion(groupId, listOf(messageId))
         saveLocked()
     }
@@ -1024,30 +1035,48 @@ class E2eeEngine(
     // Backup of the history
     // ---------------------------------------------------------------------------
 
-    /** Merges local posts into the encrypted backup and uploads a new version, if anything changed. */
+    /**
+     * Merges local posts, chat messages and tracker keys into the encrypted
+     * backup and uploads a new version, if anything changed (section 1a).
+     * The merge works on the JSON itself, so top-level keys and entries this
+     * app does not use (another app's data, newer fields) are kept.
+     */
     suspend fun updateBackup(force: Boolean = false) = op {
         val d = dev()
         val backupKey = meta.backupKey?.let(::unb64) ?: return@op
         if (d.identityPublicKey() == null || (!meta.backupDirty && !force)) return@op
+        val localPosts = feed.all().map {
+            it.messageId to E2eeJson.encodeToJsonElement(
+                BackupPost.serializer(),
+                BackupPost(it.groupId, it.messageId, it.senderUser, it.senderDevice, it.payload),
+            )
+        }
+        val localChats = chats.allMessages().map {
+            val message = ChatJson.encodeToJsonElement(ChatPayload.serializer(), it.payload).jsonObject
+            it.messageId to E2eeJson.encodeToJsonElement(
+                BackupChat.serializer(),
+                BackupChat(it.messageId, it.groupId, it.senderUser, it.senderDevice, message),
+            )
+        } + chats.allTitles().map {
+            val message = E2eeJson.encodeToJsonElement(ChatTitlePayload.serializer(), ChatTitlePayload(title = it.title)).jsonObject
+            it.messageId to E2eeJson.encodeToJsonElement(
+                BackupChat.serializer(),
+                BackupChat(it.messageId, it.groupId, it.senderUser, it.senderDevice, message),
+            )
+        }
+        val localKeys = meta.termsKeys.mapNotNull { (id, list) -> list.lastOrNull()?.let { id to it.key } }.toMap()
         repeat(3) {
             val row = server.backup()
             val oldBytes = row?.let { runCatching { openBackup(backupKey, it.blob).history }.getOrNull() }
-            val old = oldBytes?.let { runCatching { decodeHistory(it) }.getOrNull() } ?: BackupHistory()
-            val deleted = (old.deleted + meta.pendingDeletions).distinct().sorted()
-            val deletedSet = deleted.toSet()
-            val posts = sortedMapOf<Long, BackupPost>()
-            old.posts.forEach { posts[it.messageId] = it }
-            feed.all().forEach {
-                posts[it.messageId] = BackupPost(it.groupId, it.messageId, it.senderUser, it.senderDevice, it.payload)
-            }
-            val keys = (old.termsKeys + meta.termsKeys.mapNotNull { (id, list) -> list.lastOrNull()?.let { id to it.key } })
-                .filterKeys { it !in meta.pendingTermsKeyDeletions }
-            val merged = BackupHistory(
-                posts = posts.filterKeys { it !in deletedSet }.values.toList(),
-                deleted = deleted,
-                termsKeys = keys,
-            )
-            val blob = d.sealBackup(backupKey, encodeHistoryKeeping(merged, oldBytes))
+            val merged = mergeHistory(
+                previous = oldBytes,
+                posts = localPosts,
+                chats = localChats,
+                termsKeys = localKeys,
+                pendingDeletions = meta.pendingDeletions,
+                removedTermsKeys = meta.pendingTermsKeyDeletions.toSet(),
+            ) ?: return@op // a history version this app does not know: leave it alone
+            val blob = d.sealBackup(backupKey, merged)
             try {
                 server.putBackup((row?.version ?: 0) + 1, blob)
                 meta = meta.copy(backupDirty = false, pendingDeletions = emptyList(), pendingTermsKeyDeletions = emptyList())
@@ -1060,14 +1089,39 @@ class E2eeEngine(
     }
 
     private suspend fun importHistory(history: ByteArray) {
-        val h = runCatching { decodeHistory(history) }.getOrNull() ?: return
-        val deleted = h.deleted.toSet()
-        for (p in h.posts) {
+        val h = parseHistory(history) ?: return
+        val deleted = longList(h["deleted"]).toSet()
+        for (entry in h["posts"].asArray()) {
+            val p = runCatching { E2eeJson.decodeFromJsonElement(BackupPost.serializer(), entry) }.getOrNull() ?: continue
             if (p.messageId in deleted) continue
             feed.upsert(StoredPost(p.groupId, p.messageId, p.senderUser, p.senderDevice, p.post))
         }
+        val newestRestored = HashMap<String, Long>()
+        for (entry in h["chats"].asArray()) {
+            val c = runCatching { E2eeJson.decodeFromJsonElement(BackupChat.serializer(), entry) }.getOrNull() ?: continue
+            if (c.messageId in deleted) continue
+            val type = (c.message["type"] as? JsonPrimitive)?.contentOrNull
+            when (type) {
+                "chat" -> {
+                    val payload = runCatching { E2eeJson.decodeFromJsonElement(ChatPayload.serializer(), c.message) }.getOrNull() ?: continue
+                    if (!payload.isValidFor(c.groupId)) continue
+                    chats.upsertMessage(StoredChatMessage(c.groupId, c.messageId, c.senderUser, c.senderDevice, payload))
+                    newestRestored.merge(c.groupId, c.messageId, ::maxOf)
+                }
+                "chat_title" -> {
+                    val payload = runCatching { E2eeJson.decodeFromJsonElement(ChatTitlePayload.serializer(), c.message) }.getOrNull() ?: continue
+                    val title = payload.title.trim()
+                    if (title.isEmpty() || title.length > MAX_CHAT_TITLE) continue
+                    chats.setTitle(StoredChatTitle(c.groupId, c.messageId, title, c.senderUser, c.senderDevice))
+                }
+            }
+        }
+        // History from before this phone existed was already read on the person's other devices.
+        for ((groupId, messageId) in newestRestored) chats.markRead(groupId, messageId)
         // Keys from the person's own backup were checked by the device that kept them.
-        for ((entryId, key) in h.termsKeys) {
+        val keys = h["terms_keys"] as? JsonObject ?: JsonObject(emptyMap())
+        for ((entryId, value) in keys) {
+            val key = (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: continue
             if (meta.termsKeys[entryId].orEmpty().none { it.key == key }) {
                 meta = meta.copy(termsKeys = meta.termsKeys + (entryId to (meta.termsKeys[entryId].orEmpty() + TermsKeyRecord(key)).takeLast(MAX_KEYS_PER_ENTRY)))
             }
@@ -1075,24 +1129,7 @@ class E2eeEngine(
         saveLocked()
     }
 
-    /**
-     * Encodes [h], keeping top-level keys of the previous history this app
-     * does not write (for example the iOS app's `chats`), so a merge here
-     * does not drop what another platform stored.
-     */
-    private fun encodeHistoryKeeping(h: BackupHistory, previous: ByteArray?): ByteArray {
-        val mine = E2eeJson.encodeToJsonElement(BackupHistory.serializer(), h).jsonObject
-        val before = previous?.takeIf { it.isNotEmpty() }?.let {
-            runCatching { E2eeJson.parseToJsonElement(String(it, Charsets.UTF_8)).jsonObject }.getOrNull()
-        } ?: return encodeHistory(h)
-        val merged = JsonObject(before.filterKeys { it !in mine.keys } + mine)
-        return E2eeJson.encodeToString(JsonObject.serializer(), merged).toByteArray(Charsets.UTF_8)
-    }
-
     private fun encodeHistory(h: BackupHistory) = E2eeJson.encodeToString(BackupHistory.serializer(), h).toByteArray(Charsets.UTF_8)
-
-    private fun decodeHistory(bytes: ByteArray): BackupHistory =
-        if (bytes.isEmpty()) BackupHistory() else E2eeJson.decodeFromString(BackupHistory.serializer(), String(bytes, Charsets.UTF_8))
 
     // ---------------------------------------------------------------------------
     // Device lists

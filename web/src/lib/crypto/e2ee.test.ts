@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { byteaToBuffer, startFakeSupabase } from "../../../e2e/fake-supabase.mjs";
 import { contains, fromHex, toBytea, utf8 } from "./bytes";
-import { E2EEError, KEY_PACKAGE_TARGET, decodeHistory, encodeHistory } from "./e2ee";
+import { E2EEError, KEY_PACKAGE_TARGET, decodeHistory, emptyKept, encodeHistory, mergeKept } from "./e2ee";
 import { decodeLinkCode, decodePublishedList, encodeLinkCode, encodePublishedList, parsePost } from "./formats";
 import { ConflictError, SupabaseServer } from "./server";
 import { clientFor, loadCryptoForTests, openDevice, type FakeHandle } from "./testing";
@@ -123,9 +123,10 @@ describe("backup history", () => {
       sender_device: dev,
       post: { v: 1, type: "post", id: post.id, body: "hello", attachments: [], sent_at: post.sentAt },
     });
+    expect(raw.chats).toEqual([]);
     expect(raw.deleted).toEqual([7]);
     expect(raw.terms_keys).toEqual({});
-    expect(decodeHistory(bytes)).toEqual({ posts: [post], deleted: [7], termsKeys: {} });
+    expect(decodeHistory(bytes)).toEqual({ posts: [post], deleted: [7], termsKeys: {}, kept: emptyKept() });
   });
 
   it("keeps tracker keys under terms_keys and skips invalid ones", () => {
@@ -136,13 +137,116 @@ describe("backup history", () => {
     expect(decodeHistory(bytes)?.termsKeys).toEqual({ [entry]: key });
     const junk = utf8.encode(JSON.stringify({ v: 1, posts: [], terms_keys: { [entry]: "AAAA", "not-a-uuid": key } }));
     expect(decodeHistory(junk)?.termsKeys).toEqual({});
+    // Entries this app does not accept are still kept for re-upload.
+    expect(decodeHistory(junk)?.kept.otherTermsKeys).toEqual({ [entry]: "AAAA", "not-a-uuid": key });
   });
 
   it("reads flat entries, skips invalid posts, and accepts an empty history", () => {
     const flat = utf8.encode(JSON.stringify({ v: 1, posts: [post, { ...post, messageId: "x" }] }));
     expect(decodeHistory(flat)?.posts).toEqual([post]);
-    expect(decodeHistory(new Uint8Array())).toEqual({ posts: [], deleted: [], termsKeys: {} });
+    expect(decodeHistory(new Uint8Array())).toEqual({ posts: [], deleted: [], termsKeys: {}, kept: emptyKept() });
     expect(decodeHistory(utf8.encode('{"v":2}'))).toBeNull();
+  });
+});
+
+describe("backup history written by another app", () => {
+  const gid = "0b3c1b8e-1d2a-4f5e-9a7b-112233445566";
+  const user = "2b3c1b8e-1d2a-4f5e-9a7b-112233445566";
+  const dev = "3b3c1b8e-1d2a-4f5e-9a7b-112233445566";
+  const key = Buffer.alloc(77, 5).toString("base64");
+  const chat = (id: number) => ({
+    message_id: id,
+    group_id: gid,
+    sender_user: user,
+    sender_device: dev,
+    message: { v: 1, type: "chat", id: `c${id}`, body: `chat ${id}`, sent_at: "2026-11-29T10:00:00.000Z" },
+  });
+  const postEntry = {
+    message_id: 12,
+    group_id: gid,
+    sender_user: user,
+    sender_device: dev,
+    phone_note: "entry field",
+    post: {
+      v: 1,
+      type: "post",
+      id: "1b3c1b8e-1d2a-4f5e-9a7b-112233445566",
+      body: "hello",
+      attachments: [{ path: `${gid}/a`, mime: "image/jpeg", w: 4, h: 3, key, blurhash: "LKO2" }],
+      sent_at: "2026-11-29T10:00:00.000Z",
+      reply_to: "x",
+    },
+  };
+  const unreadable = { message_id: 13, group_id: gid, sender_user: user, sender_device: dev, post: { v: 2, type: "post" } };
+  const phone = {
+    v: 1,
+    posts: [postEntry, unreadable],
+    chats: [chat(14), chat(15), chat(9)],
+    terms_keys: { "not-a-uuid": "kept" },
+    deleted: [9],
+    phone_settings: { theme: "dark" },
+  };
+  const bytes = (o: unknown) => utf8.encode(JSON.stringify(o));
+  const json = (b: Uint8Array) => JSON.parse(new TextDecoder().decode(b));
+
+  it("keeps chats, unknown keys and unknown fields through decode and encode", () => {
+    const parsed = decodeHistory(bytes(phone))!;
+    expect(parsed.posts.map((p) => p.messageId)).toEqual([12]);
+    expect(parsed.kept.chats.map((c) => c.message_id)).toEqual([14, 15]); // 9 is deleted
+    const out = json(encodeHistory(parsed.posts, parsed.deleted, parsed.termsKeys, parsed.kept));
+    expect(out).toEqual({ ...phone, chats: [chat(14), chat(15)] });
+  });
+
+  it("applies deleted ids to posts and chats when merging", () => {
+    const a = decodeHistory(bytes(phone))!.kept;
+    const b = decodeHistory(bytes({ v: 1, chats: [chat(16)], extra_key: 1 }))!.kept;
+    const merged = mergeKept(a, b, [14, 13, 12]);
+    expect(merged.chats.map((c) => c.message_id)).toEqual([15, 16]);
+    expect(merged.otherPosts).toEqual([]);
+    expect(merged.postFields).toEqual({});
+    expect(merged.extra).toEqual({ phone_settings: { theme: "dark" }, extra_key: 1 });
+    const out = json(encodeHistory([], [12, 13, 14, 15], {}, a));
+    expect(out.chats).toEqual([]);
+    expect(out.posts).toEqual([]);
+    expect(out.deleted).toEqual([12, 13, 14, 15]);
+  });
+
+  it("a phone's backup survives a web merge and re-upload", async () => {
+    const C = "phone-backup-test@example.com";
+    const c1 = await openDevice(fake, C, { label: "Chrome, Linux" });
+    const code = await c1.e2ee.setupFirstDevice();
+    const wasm = loadCryptoForTests();
+    const backupKey = wasm.backupKeyFromRecoveryCode(code);
+    const server = new SupabaseServer(c1.sb, c1.userId);
+    const v1 = (await server.getBackup())!;
+    const opened = wasm.openBackup(backupKey, v1.blob);
+    const entry = "4b3c1b8e-1d2a-4f5e-9a7b-112233445566";
+    const written = {
+      v: 1,
+      posts: [unreadable],
+      chats: [chat(14), chat(15), chat(9)],
+      terms_keys: { [entry]: key, "not-a-uuid": "kept" },
+      deleted: [9],
+      phone_settings: { theme: "dark" },
+    };
+    await server.putBackup(v1.version + 1, wasm.sealBackup(backupKey, c1.userId, opened.identity_secret_key, bytes(written)));
+
+    await c1.e2ee.flushBackup();
+    const v3 = (await server.getBackup())!;
+    expect(v3.version).toBe(v1.version + 2);
+    const out = json(wasm.openBackup(backupKey, v3.blob).history);
+    // Unchanged apart from the deleted chat 9 the phone listed itself.
+    expect(out).toEqual({ ...written, chats: [chat(14), chat(15)] });
+
+    // A later deletion from another app removes the matching chat on the next merge.
+    const v3Opened = wasm.openBackup(backupKey, v3.blob);
+    const next = { ...out, deleted: [9, 14] };
+    await server.putBackup(v3.version + 1, wasm.sealBackup(backupKey, c1.userId, v3Opened.identity_secret_key, bytes(next)));
+    await c1.e2ee.flushBackup();
+    const v5 = json(wasm.openBackup(backupKey, (await server.getBackup())!.blob).history);
+    expect(v5.chats).toEqual([chat(15)]);
+    expect(v5.deleted).toEqual([9, 14]);
+    expect(v5.phone_settings).toEqual({ theme: "dark" });
   });
 });
 

@@ -1,6 +1,9 @@
 package center.breuer.app.e2ee
 
+import center.breuer.crypto.CryptoDevice
+import center.breuer.crypto.backupKeyFromRecoveryCode
 import center.breuer.crypto.generateStateKey
+import center.breuer.crypto.openBackup
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -11,6 +14,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume
 import org.junit.Before
 import org.junit.Test
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import java.time.LocalDate
 import java.util.UUID
 
@@ -426,5 +435,203 @@ class E2eeGroupsTest {
         a.sync()
         assertNull(a.engine.openTermsEntry(backend.terms.getValue(entryId).row()))
         assertServerNeverSaw("written before Erin came")
+    }
+
+    // ---------------------------------------------------------------------------------
+    // Chat history in the encrypted backup (section 1a)
+    // ---------------------------------------------------------------------------------
+
+    private fun historyOf(user: String, code: String): JsonObject {
+        val blob = backend.backups.getValue(user).blob
+        return E2eeJson.parseToJsonElement(String(openBackup(backupKeyFromRecoveryCode(code), blob).history, Charsets.UTF_8)).jsonObject
+    }
+
+    @Test
+    fun chatHistoryIsRestoredOnANewPhoneWithTheRecoveryCode() = runBlocking {
+        val alice = UUID.randomUUID().toString()
+        val bob = UUID.randomUUID().toString()
+        val family = backend.createFamily()
+        backend.addMember(family, alice, "admin")
+        backend.addMember(family, bob)
+        val a = phone(alice)
+        assertEquals(SetupState.NEEDS_FIRST_DEVICE, a.engine.open())
+        val code = a.engine.createIdentity()
+        a.engine.topUpKeyPackages()
+        val b = firstDevice(bob)
+
+        val chat = a.chatService.createChat(listOf(bob), isDirect = false, title = "Cousins")
+        settle(a, b)
+        a.engine.sendChatMessage(chat.groupId, "first", emptyList(), null)
+        settle(a, b)
+        b.engine.sendChatMessage(chat.groupId, "second", listOf(photo()), null)
+        val removed = a.engine.sendChatMessage(chat.groupId, "taken back", emptyList(), null)
+        settle(a, b)
+        a.server.deleteMessage(removed.messageId)
+        a.engine.syncDeletions(chat.groupId)
+        assertEquals(listOf("first", "second"), a.chats.bodies(chat.groupId))
+        a.engine.updateBackup()
+
+        // Exactly the shape of section 1a.
+        val history = historyOf(alice, code)
+        val entries = (history["chats"] as JsonArray).map { it.jsonObject }
+        assertEquals(3, entries.size) // the title and two messages
+        for (e in entries) {
+            assertEquals(setOf("message_id", "group_id", "sender_user", "sender_device", "message"), e.keys)
+            assertEquals(chat.groupId, e["group_id"]!!.jsonPrimitive.content)
+        }
+        val types = entries.map { it["message"]!!.jsonObject["type"]!!.jsonPrimitive.content }
+        assertEquals(listOf("chat_title", "chat", "chat"), types)
+        val second = entries.first { it["message"]!!.jsonObject["body"]?.jsonPrimitive?.content == "second" }
+        assertEquals(bob, second["sender_user"]!!.jsonPrimitive.content)
+        assertEquals(b.engine.deviceId, second["sender_device"]!!.jsonPrimitive.content)
+        assertTrue(removed.messageId in (history["deleted"] as JsonArray).map { it.jsonPrimitive.long })
+
+        // A new phone, set up with the recovery code, shows the chat as it was.
+        val newPhone = phone(alice)
+        assertEquals(SetupState.NEEDS_APPROVAL, newPhone.engine.open())
+        newPhone.engine.restoreWithRecoveryCode(code)
+        assertEquals(listOf("first", "second"), newPhone.chats.bodies(chat.groupId))
+        assertEquals("Cousins", newPhone.chats.title(chat.groupId))
+        val restored = newPhone.chats.messages.values.first { it.payload.body == "second" }
+        assertEquals(bob, restored.senderUser)
+        assertEquals(2, restored.payload.attachments.size)
+        // Restored history was already read on the old phone: nothing shows as unread.
+        assertEquals(newPhone.chats.messages.keys.max(), newPhone.chats.read[chat.groupId])
+        assertServerNeverSaw("second")
+        assertServerNeverSaw("Cousins")
+    }
+
+    @Test
+    fun androidMergeKeepsTopLevelKeysAndEntriesItDoesNotUse() = runBlocking {
+        val alice = UUID.randomUUID().toString()
+        val bob = UUID.randomUUID().toString()
+        val family = backend.createFamily()
+        backend.addMember(family, alice, "admin")
+        backend.addMember(family, bob)
+        val a = phone(alice)
+        a.engine.open()
+        val code = a.engine.createIdentity()
+        a.engine.topUpKeyPackages()
+        val b = firstDevice(bob)
+        settle(a, b)
+        val kept = a.engine.sendPost(family, "from android", emptyList())
+        a.engine.updateBackup()
+
+        // Another app (a stand-in for the iPhone, holding the same identity)
+        // writes a top-level key, an entry field and an entry Android does not know.
+        val key = backupKeyFromRecoveryCode(code)
+        val row = backend.backups.getValue(alice)
+        val contents = openBackup(key, row.blob)
+        val old = E2eeJson.parseToJsonElement(String(contents.history, Charsets.UTF_8)).jsonObject
+        val posts = (old["posts"] as JsonArray).map { e ->
+            JsonObject(e.jsonObject + ("pinned" to JsonPrimitive(true)))
+        }
+        val foreign = JsonObject(mapOf("note" to JsonPrimitive("no id here")))
+        val written = JsonObject(
+            old + mapOf(
+                "posts" to JsonArray(posts),
+                "chats" to JsonArray(listOf(foreign)),
+                "drafts" to JsonObject(mapOf("x" to JsonPrimitive("keep me"))),
+            ),
+        )
+        val other = CryptoDevice(alice, UUID.randomUUID().toString())
+        other.setIdentitySecret(contents.identitySecretKey)
+        val blob = other.sealBackup(key, E2eeJson.encodeToString(JsonObject.serializer(), written).toByteArray(Charsets.UTF_8))
+        other.destroy()
+        backend.backups[alice] = BackupRow(row.version + 1, blob)
+
+        // Android merges its next post and uploads again.
+        val added = a.engine.sendPost(family, "second from android", emptyList())
+        a.engine.updateBackup()
+        val after = historyOf(alice, code)
+        assertEquals(JsonObject(mapOf("x" to JsonPrimitive("keep me"))), after["drafts"])
+        val afterPosts = (after["posts"] as JsonArray).map { it.jsonObject }
+        assertEquals(listOf(kept.messageId, added.messageId), afterPosts.map { it["message_id"]!!.jsonPrimitive.long })
+        assertEquals(JsonPrimitive(true), afterPosts.first()["pinned"])
+        assertTrue(foreign in (after["chats"] as JsonArray))
+        assertEquals(1, after["v"]!!.jsonPrimitive.long)
+    }
+
+    // ---------------------------------------------------------------------------------
+    // Event feed moderation and family names
+    // ---------------------------------------------------------------------------------
+
+    @Test
+    fun adminsOfALinkedFamilyRemoveOtherPeoplesEventPostsAndPhotos() = runBlocking {
+        val alice = UUID.randomUUID().toString() // admin of family A
+        val ann = UUID.randomUUID().toString() // adult in family A
+        val bob = UUID.randomUUID().toString() // admin of family B
+        val beth = UUID.randomUUID().toString() // adult in family B
+        val familyA = backend.createFamily(name = "Breuer")
+        val familyB = backend.createFamily(name = "Klein")
+        backend.addMember(familyA, alice, "admin")
+        backend.addMember(familyA, ann)
+        backend.addMember(familyB, bob, "admin")
+        backend.addMember(familyB, beth)
+        val a = firstDevice(alice)
+        val n = firstDevice(ann)
+        val b = firstDevice(bob)
+        val e = firstDevice(beth)
+        val event = a.server.createJointEvent(backend.familyOf(familyA), "Wedding")
+        b.server.acceptJointEventLink(a.server.createJointEventLink(event), backend.familyOf(familyB))
+        listOf(n, b, e).forEach { it.server.joinJointEvent(event) }
+        settle(a, n, b, e)
+        val feed = backend.eventGroups(event).first { it.kind == GroupKind.EVENT_FEED }.id
+        val chat = backend.eventGroups(event).first { it.kind == GroupKind.EVENT_CHAT }.id
+
+        val bethsPost = e.engine.sendPost(feed, "photo from Beth", listOf(photo()))
+        val annsPost = n.engine.sendPost(feed, "words from Ann", emptyList())
+        settle(a, n, b, e)
+        assertEquals(listOf("photo from Beth", "words from Ann"), a.feed.bodies(feed))
+        val paths = bethsPost.payload.attachments.map { it.path }
+        assertTrue(paths.all { it in backend.media })
+
+        // An adult who is not an admin cannot remove someone else's post.
+        assertTrue(runCatching { n.engine.deletePost(n.feed.posts.getValue(bethsPost.messageId)) }.isFailure)
+        // The admin of the other family removes Beth's post and its photos.
+        b.engine.deletePost(b.feed.posts.getValue(bethsPost.messageId))
+        assertTrue(backend.messages.none { it.id == bethsPost.messageId })
+        assertTrue(paths.none { it in backend.media })
+        // An admin of the creating family removes Ann's.
+        a.engine.deletePost(a.feed.posts.getValue(annsPost.messageId))
+        listOf(n, e).forEach { it.engine.syncDeletions(feed) }
+        assertTrue(e.feed.bodies(feed).isEmpty())
+        assertTrue(n.feed.bodies(feed).isEmpty())
+
+        // The rule is for the event feed only, not the event chat.
+        val said = e.engine.sendChatMessage(chat, "chat stays", emptyList(), null)
+        assertTrue(runCatching { b.server.deleteMessage(said.messageId) }.isFailure)
+    }
+
+    @Test
+    fun peopleWhoSeeAJointEventReadTheLinkedFamiliesNames() = runBlocking {
+        val alice = UUID.randomUUID().toString()
+        val bob = UUID.randomUUID().toString()
+        val outsider = UUID.randomUUID().toString()
+        val familyA = backend.createFamily(name = "Breuer")
+        val familyB = backend.createFamily(name = "Klein")
+        val familyC = backend.createFamily(name = "Weiss")
+        backend.addMember(familyA, alice, "admin")
+        backend.addMember(familyB, bob, "admin")
+        backend.addMember(familyC, outsider, "admin")
+        val a = phone(alice)
+        val b = phone(bob)
+        val o = phone(outsider)
+        val event = a.server.createJointEvent(backend.familyOf(familyA), "Wedding")
+        // Before linking, Bob does not see the event, and Alice sees only her own family.
+        assertTrue(b.server.jointEvents().isEmpty())
+        val before = a.server.jointEvents().single()
+        assertEquals(listOf("Breuer"), before.familyNamesInOrder())
+        b.server.acceptJointEventLink(a.server.createJointEventLink(event), backend.familyOf(familyB))
+
+        // Both families read both names, in link order.
+        assertEquals(listOf("Breuer", "Klein"), a.server.jointEvents().single().familyNamesInOrder())
+        assertEquals(listOf("Breuer", "Klein"), b.server.jointEvents().single().familyNamesInOrder())
+        // Someone who cannot see the event reads neither.
+        assertTrue(o.server.jointEvents().isEmpty())
+        assertFalse(backend.canReadFamilyName(outsider, backend.familyOf(familyA)))
+        // A name that cannot be read falls back (the screens then show the count).
+        val partial = JointEventRow("e", "t", "active", null, null, listOf("f1", "f2"), emptyList(), mapOf("f1" to "Breuer"))
+        assertNull(partial.familyNamesInOrder())
     }
 }

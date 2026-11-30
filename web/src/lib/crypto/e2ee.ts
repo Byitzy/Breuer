@@ -740,7 +740,7 @@ export class E2EE {
           // Sealed with an older recovery code: nothing to merge.
         }
       }
-      const history = encodeHistory(await this.allPosts(), await this.deletedIds(), await this.allTermsKeys());
+      const history = encodeHistory(await this.allPosts(), await this.deletedIds(), await this.allTermsKeys(), await this.keptHistory());
       const blob = this.device.sealBackup(backupKey, history);
       const version = (current?.version ?? 0) + 1;
       try {
@@ -751,6 +751,21 @@ export class E2EE {
         if (!(e instanceof ConflictError)) throw e;
       }
     }
+  }
+
+  /** What the backup holds that this app does not use (phones' chats, unknown keys), kept for re-upload. */
+  private async keptHistory(): Promise<KeptHistory> {
+    const sealed = await this.kv.get<Uint8Array>(this.k("backupkept"));
+    if (!sealed) return emptyKept();
+    try {
+      return { ...emptyKept(), ...(JSON.parse(utf8.decode(await this.box.open(sealed))) as Partial<KeptHistory>) };
+    } catch {
+      return emptyKept();
+    }
+  }
+
+  private async setKeptHistory(kept: KeptHistory) {
+    await this.kv.set(this.k("backupkept"), await this.box.seal(utf8.encode(JSON.stringify(kept))));
   }
 
   private async deletedIds(): Promise<number[]> {
@@ -770,6 +785,7 @@ export class E2EE {
     for (const [entryId, key] of Object.entries(parsed.termsKeys)) await this.addTermsKey(entryId, key, null);
     await this.markDeleted(parsed.deleted);
     const deleted = new Set(await this.deletedIds());
+    await this.setKeptHistory(mergeKept(await this.keptHistory(), parsed.kept, deleted));
     let changed = 0;
     if (parsed.deleted.length) {
       const gone = new Set(parsed.deleted.map((id) => pad(id)));
@@ -1820,62 +1836,171 @@ export class E2EE {
 
 // ---------------------------------------------------------------------------
 // Backup history: the person's decrypted posts inside the encrypted backup.
-// Same shape as the iOS and Android apps (one backup per person, shared by
-// all their devices):
+// One shape for every app (one backup per person, shared by all their
+// devices; docs/CLIENT-PROTOCOL.md section 1a):
 //
 //   {"v":1,
 //    "posts":[{"message_id":12,"group_id":"<uuid>","sender_user":"<uuid>",
 //              "sender_device":"<uuid>","post":{ ...post JSON... }}],
-//    "deleted":[7, 9],
-//    "terms_keys":{"<terms_entries id>":"<base64 AttachmentKey>"}}
+//    "chats":[{"message_id":14,"group_id":"<uuid>","sender_user":"<uuid>",
+//              "sender_device":"<uuid>","message":{ ...chat JSON... }}],
+//    "terms_keys":{"<terms_entries id>":"<base64 AttachmentKey>"},
+//    "deleted":[7, 9]}
+//
+// The web has no chats. Everything it does not use (other top-level keys,
+// "chats" entries, posts it cannot read, unknown fields of posts it reads,
+// terms keys it does not accept) is kept as is and written back, so a
+// merge on the web never erases another app's data.
 // ---------------------------------------------------------------------------
 
-export function encodeHistory(posts: StoredPost[], deleted: number[], termsKeys: Record<string, string> = {}): Uint8Array {
+type Json = Record<string, unknown>;
+
+/** The parts of a backup history this app keeps without using them. */
+export interface KeptHistory {
+  /** Top-level keys other than v, posts, chats, terms_keys and deleted. */
+  extra: Json;
+  /** "chats" entries, as written. */
+  chats: Json[];
+  /** "posts" entries this app cannot read, as written. */
+  otherPosts: Json[];
+  /** Unknown fields of the posts this app reads, by message_id. */
+  postFields: Record<string, { entry?: Json; post?: Json; attachments?: Json[] }>;
+  /** "terms_keys" entries this app does not accept, as written. */
+  otherTermsKeys: Json;
+}
+
+export const emptyKept = (): KeptHistory => ({ extra: {}, chats: [], otherPosts: [], postFields: {}, otherTermsKeys: {} });
+
+const KNOWN_TOP = new Set(["v", "posts", "chats", "terms_keys", "deleted"]);
+const KNOWN_ENTRY = new Set(["message_id", "group_id", "sender_user", "sender_device", "post"]);
+const KNOWN_POST = new Set(["v", "type", "id", "body", "attachments", "sent_at"]);
+const KNOWN_ATTACHMENT = new Set(["path", "mime", "w", "h", "key", "role"]);
+
+const isObject = (x: unknown): x is Json => !!x && typeof x === "object" && !Array.isArray(x);
+
+function unknownFields(o: Json, known: Set<string>): Json | undefined {
+  const out: Json = {};
+  for (const [k, v] of Object.entries(o)) if (!known.has(k)) out[k] = v;
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Union of two entry lists by message_id (the second wins); entries without one are kept once. */
+function unionEntries(a: Json[], b: Json[]): Json[] {
+  const byId = new Map<string, Json>();
+  for (const e of [...a, ...b]) {
+    const key = typeof e.message_id === "number" ? `#${e.message_id}` : JSON.stringify(e);
+    byId.set(key, e);
+  }
+  return [...byId.values()];
+}
+
+const notDeleted = (deleted: Set<number>) => (e: Json) => !(typeof e.message_id === "number" && deleted.has(e.message_id));
+
+/** Merges kept parts (`newer` wins on the same key) and drops deleted message ids. */
+export function mergeKept(older: KeptHistory, newer: KeptHistory, deleted: Iterable<number> = []): KeptHistory {
+  const gone = new Set(deleted);
+  const postFields = { ...older.postFields, ...newer.postFields };
+  for (const id of gone) delete postFields[String(id)];
+  return {
+    extra: { ...older.extra, ...newer.extra },
+    chats: unionEntries(older.chats, newer.chats).filter(notDeleted(gone)),
+    otherPosts: unionEntries(older.otherPosts, newer.otherPosts).filter(notDeleted(gone)),
+    postFields,
+    otherTermsKeys: { ...older.otherTermsKeys, ...newer.otherTermsKeys },
+  };
+}
+
+export function encodeHistory(
+  posts: StoredPost[],
+  deleted: number[],
+  termsKeys: Record<string, string> = {},
+  kept: KeptHistory = emptyKept(),
+): Uint8Array {
+  const gone = new Set(deleted);
+  const ours = new Set(posts.map((p) => p.messageId));
+  const extra: Json = {};
+  for (const [k, v] of Object.entries(kept.extra)) if (!KNOWN_TOP.has(k)) extra[k] = v;
   return utf8.encode(
     JSON.stringify({
       v: 1,
-      posts: posts.map((p) => ({
-        message_id: p.messageId,
-        group_id: p.groupId,
-        sender_user: p.author,
-        sender_device: p.authorDevice,
-        post: { v: 1, type: "post", id: p.id, body: p.body, attachments: p.attachments, sent_at: p.sentAt },
-      })),
+      posts: [
+        ...posts.map((p) => {
+          const f = kept.postFields[String(p.messageId)] ?? {};
+          return {
+            ...f.entry,
+            message_id: p.messageId,
+            group_id: p.groupId,
+            sender_user: p.author,
+            sender_device: p.authorDevice,
+            post: {
+              ...f.post,
+              v: 1,
+              type: "post",
+              id: p.id,
+              body: p.body,
+              attachments: p.attachments.map((a, i) => ({ ...f.attachments?.[i], ...a })),
+              sent_at: p.sentAt,
+            },
+          };
+        }),
+        ...kept.otherPosts.filter(notDeleted(gone)).filter((e) => !(typeof e.message_id === "number" && ours.has(e.message_id))),
+      ],
+      chats: kept.chats.filter(notDeleted(gone)),
+      terms_keys: { ...kept.otherTermsKeys, ...termsKeys },
       deleted,
-      terms_keys: termsKeys,
+      ...extra,
     }),
   );
 }
 
-/** Reads a backup history (also the earlier flat web entries); invalid posts are skipped. */
+/** Reads a backup history (also the earlier flat web entries); posts this app cannot read are kept as is. */
 export function decodeHistory(
   history: Uint8Array,
-): { posts: StoredPost[]; deleted: number[]; termsKeys: Record<string, string> } | null {
-  if (!history.length) return { posts: [], deleted: [], termsKeys: {} };
-  let raw: { v?: unknown; posts?: unknown; deleted?: unknown; terms_keys?: unknown };
+): { posts: StoredPost[]; deleted: number[]; termsKeys: Record<string, string>; kept: KeptHistory } | null {
+  if (!history.length) return { posts: [], deleted: [], termsKeys: {}, kept: emptyKept() };
+  let raw: unknown;
   try {
     raw = JSON.parse(utf8.decode(history));
   } catch {
     return null;
   }
-  if (!raw || raw.v !== 1) return null;
+  if (!isObject(raw) || raw.v !== 1) return null;
+  const kept = emptyKept();
+  for (const [k, v] of Object.entries(raw)) if (!KNOWN_TOP.has(k)) kept.extra[k] = v;
   const posts: StoredPost[] = [];
   for (const e of Array.isArray(raw.posts) ? raw.posts : []) {
-    if (!e || typeof e !== "object") continue;
-    const x = e as Record<string, unknown>;
+    if (!isObject(e)) continue;
+    const x = e;
     const nested = "post" in x;
     const groupId = nested ? x.group_id : x.groupId;
     const messageId = nested ? x.message_id : x.messageId;
     const author = nested ? x.sender_user : x.author;
     const authorDevice = (nested ? x.sender_device : x.authorDevice) ?? "";
-    if (typeof groupId !== "string" || typeof messageId !== "number" || typeof author !== "string" || typeof authorDevice !== "string") {
-      continue;
-    }
     const content = nested
       ? x.post
       : { v: 1, type: "post", id: x.id, body: x.body, attachments: x.attachments, sent_at: x.sentAt };
-    const post = parsePost(utf8.encode(JSON.stringify(content)), groupId);
-    if (!post) continue;
+    const post =
+      typeof groupId === "string" && typeof messageId === "number" && typeof author === "string" && typeof authorDevice === "string"
+        ? parsePost(utf8.encode(JSON.stringify(content)), groupId)
+        : null;
+    if (!post || typeof groupId !== "string" || typeof messageId !== "number" || typeof author !== "string" || typeof authorDevice !== "string") {
+      // Another app's (or a newer) entry: keep it as written.
+      if (nested) kept.otherPosts.push(x);
+      continue;
+    }
+    if (nested) {
+      const fields: KeptHistory["postFields"][string] = {};
+      const entry = unknownFields(x, KNOWN_ENTRY);
+      if (entry) fields.entry = entry;
+      if (isObject(x.post)) {
+        const p = unknownFields(x.post, KNOWN_POST);
+        if (p) fields.post = p;
+        const atts = Array.isArray(x.post.attachments) ? x.post.attachments : [];
+        const perAtt = atts.map((a) => (isObject(a) ? (unknownFields(a, KNOWN_ATTACHMENT) ?? {}) : {}));
+        if (perAtt.some((a) => Object.keys(a).length)) fields.attachments = perAtt;
+      }
+      if (Object.keys(fields).length) kept.postFields[String(messageId)] = fields;
+    }
     posts.push({
       groupId,
       messageId,
@@ -1888,19 +2013,30 @@ export function decodeHistory(
       createdAt: post.sent_at,
     });
   }
+  for (const e of Array.isArray(raw.chats) ? raw.chats : []) if (isObject(e)) kept.chats.push(e);
   const deleted = Array.isArray(raw.deleted) ? raw.deleted.filter((d): d is number => typeof d === "number") : [];
   const termsKeys: Record<string, string> = {};
-  if (raw.terms_keys && typeof raw.terms_keys === "object" && !Array.isArray(raw.terms_keys)) {
-    for (const [id, key] of Object.entries(raw.terms_keys as Record<string, unknown>)) {
-      if (!isUuid(id) || typeof key !== "string") continue;
-      try {
-        if (fromBase64(key).length === 77) termsKeys[id.toLowerCase()] = key;
-      } catch {
-        // invalid key: skip
+  if (isObject(raw.terms_keys)) {
+    for (const [id, key] of Object.entries(raw.terms_keys)) {
+      let ok = false;
+      if (isUuid(id) && typeof key === "string") {
+        try {
+          ok = fromBase64(key).length === 77;
+        } catch {
+          ok = false;
+        }
       }
+      if (ok) termsKeys[id.toLowerCase()] = key as string;
+      else kept.otherTermsKeys[id] = key;
     }
   }
-  return { posts, deleted, termsKeys };
+  const gone = new Set(deleted);
+  return {
+    posts: posts.filter((p) => !gone.has(p.messageId)),
+    deleted,
+    termsKeys,
+    kept: mergeKept(emptyKept(), kept, gone),
+  };
 }
 
 /** The new-device side of an approval in progress. */
