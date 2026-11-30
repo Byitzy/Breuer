@@ -24,15 +24,6 @@ export interface Member {
   joined_at: string;
 }
 
-export interface Post {
-  id: string;
-  family_id: string;
-  author_id: string;
-  body: string;
-  image_path: string | null;
-  created_at: string;
-}
-
 export interface FamilyEvent {
   id: string;
   family_id: string;

@@ -36,7 +36,7 @@ export default function OnboardingPage() {
   async function finish(familyId: string) {
     await refresh();
     setCurrentFamilyId(familyId);
-    router.replace("/feed");
+    router.replace("/");
   }
 
   async function create(e: React.FormEvent) {

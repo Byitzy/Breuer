@@ -4,6 +4,8 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { useApp } from "@/components/AppProvider";
+import { useE2EE } from "@/components/E2EEProvider";
+import { LockIcon } from "@/components/e2ee/common";
 import { Spinner } from "@/components/ui";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 
@@ -18,6 +20,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
   const router = useRouter();
   const pathname = usePathname();
   const { t } = useI18n();
+  const { status: e2eeStatus } = useE2EE();
 
   useEffect(() => {
     if (loading) return;
@@ -53,6 +56,21 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
           ) : (
             <h1 className="truncate text-lg font-semibold">{current?.families.name}</h1>
           )}
+          {e2eeStatus === "ready" ? (
+            <span
+              className="ms-auto inline-flex items-center gap-1 text-sm font-medium text-accent sm:ms-0"
+              title={t("e2ee_badge_long")}
+              data-testid="header-lock"
+            >
+              <LockIcon />
+              <span className="hidden sm:inline">{t("e2ee_badge")}</span>
+            </span>
+          ) : e2eeStatus === "new" || e2eeStatus === "untrusted" ? (
+            <Link href="/setup" className="ms-auto inline-flex items-center gap-1 text-sm font-medium text-muted hover:text-ink sm:ms-0">
+              <LockIcon />
+              <span className="hidden sm:inline">{t("setup_title")}</span>
+            </Link>
+          ) : null}
           <nav className="hidden gap-1 sm:flex" aria-label="Main">
             {tabs.map((tab) => (
               <Link

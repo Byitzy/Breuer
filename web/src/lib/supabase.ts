@@ -16,5 +16,3 @@ export function supabase(): SupabaseClient {
   }
   return client;
 }
-
-export const MEDIA_BUCKET = "family-media";

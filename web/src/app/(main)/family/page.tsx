@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useApp } from "@/components/AppProvider";
+import { DevicesSection } from "@/components/e2ee/DevicesSection";
 import { Button, Card, ErrorText, Input, RoleBadge, Spinner, errorMessage } from "@/components/ui";
 import { shortDate } from "@/lib/dates";
 import { useI18n } from "@/lib/i18n/I18nProvider";
@@ -69,6 +70,8 @@ export default function FamilyPage() {
       </section>
 
       {isAdmin(currentRole) && <InviteSection familyId={familyId} />}
+
+      <DevicesSection />
 
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-semibold">{t("my_profile")}</h2>

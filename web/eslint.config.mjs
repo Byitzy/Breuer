@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Generated WebAssembly glue (npm run sync-crypto); not edited by hand.
+    "src/lib/crypto/pkg/**",
   ]),
 ]);
 

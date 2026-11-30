@@ -1,33 +1,57 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
 import { useApp } from "@/components/AppProvider";
-import { Button, Card, ErrorText, Spinner, TextArea, errorMessage } from "@/components/ui";
+import { useE2EE } from "@/components/E2EEProvider";
+import { LockBadge, LockIcon, e2eeErrorText } from "@/components/e2ee/common";
+import { Button, Card, ErrorText, Spinner, TextArea } from "@/components/ui";
+import type { E2EE, StoredPost } from "@/lib/crypto/e2ee";
+import type { PostAttachment } from "@/lib/crypto/formats";
 import { relativeTime, shortDate } from "@/lib/dates";
 import { useI18n } from "@/lib/i18n/I18nProvider";
-import { toJpeg } from "@/lib/image";
-import { MEDIA_BUCKET, supabase } from "@/lib/supabase";
-import { isAdmin, type Post } from "@/lib/types";
+import { photoPair } from "@/lib/image";
+import { isAdmin } from "@/lib/types";
 import { useFamilyPeople } from "@/lib/useFamilyPeople";
 
 const PAGE = 30;
-
-async function fetchPosts(familyId: string, before?: string): Promise<Post[]> {
-  let q = supabase()
-    .from("posts")
-    .select("*")
-    .eq("family_id", familyId)
-    .order("created_at", { ascending: false })
-    .limit(PAGE);
-  if (before) q = q.lt("created_at", before);
-  const { data, error } = await q;
-  if (error) throw error;
-  return (data ?? []) as Post[];
-}
+const PRUNE_EVERY_MS = 10_000;
 
 export default function FeedPage() {
-  const { session, currentFamilyId, currentRole } = useApp();
+  const { currentFamilyId } = useApp();
+  const { e2ee, status } = useE2EE();
+  const { t } = useI18n();
   const familyId = currentFamilyId!;
+
+  if (status === "loading" || status === "off") {
+    return (
+      <div className="flex flex-col items-center gap-2 py-10 text-muted">
+        <Spinner />
+        <p>{t("e2ee_loading")}</p>
+      </div>
+    );
+  }
+  if (status === "error" || !e2ee) return <ErrorText>{t("e2ee_load_error")}</ErrorText>;
+  if (status !== "ready") {
+    return (
+      <Card className="flex flex-col gap-3" data-testid="feed-setup-needed">
+        <h2 className="flex items-center gap-2 text-xl font-semibold">
+          <LockIcon size={20} />
+          {t("setup_title")}
+        </h2>
+        <p className="text-muted">{t("feed_setup_needed")}</p>
+        <Link href="/setup" className="inline-flex min-h-11 items-center justify-center rounded-xl bg-accent px-4 font-medium text-accent-ink">
+          {t("setup_title")}
+        </Link>
+      </Card>
+    );
+  }
+  return <EncryptedFeed e2ee={e2ee} familyId={familyId} />;
+}
+
+function EncryptedFeed({ e2ee, familyId }: { e2ee: E2EE; familyId: string }) {
+  const { session, currentRole } = useApp();
+  const { tick } = useE2EE();
   const me = session!.user.id;
   const { nameOf, reload: reloadPeople } = useFamilyPeople(familyId);
   const { t, locale } = useI18n();
@@ -36,138 +60,112 @@ export default function FeedPage() {
     return r.kind === "date" ? shortDate(r.date, locale) : r.kind === "just_now" || r.kind === "yesterday" ? t(r.kind) : t(r.kind, { n: r.n });
   };
 
-  const [posts, setPosts] = useState<Post[]>([]);
-  const [urls, setUrls] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(true);
-  const [hasMore, setHasMore] = useState(false);
+  const group = e2ee.familyStatus(familyId);
+  const [shown, setShown] = useState(PAGE);
+  const [page, setPage] = useState<{ posts: StoredPost[]; more: boolean } | null>(null);
   const [error, setError] = useState("");
+  const lastPrune = useRef(0);
 
-  const signUrls = useCallback(async (ps: Post[]) => {
-    const paths = ps.map((p) => p.image_path).filter((p): p is string => !!p);
-    if (!paths.length) return;
-    const { data } = await supabase().storage.from(MEDIA_BUCKET).createSignedUrls(paths, 3600);
-    if (data) {
-      setUrls((u) => {
-        const next = { ...u };
-        for (const d of data) if (d.path && d.signedUrl) next[d.path] = d.signedUrl;
-        return next;
-      });
-    }
-  }, []);
+  // Bring the family group up to date as soon as the feed opens.
+  useEffect(() => {
+    void e2ee.syncFamily(familyId);
+  }, [e2ee, familyId]);
 
-  const applyPage = useCallback(
-    (page: Post[], append: boolean) => {
-      setPosts((prev) => (append ? [...prev, ...page] : page));
-      setHasMore(page.length === PAGE);
-      void signUrls(page);
-    },
-    [signUrls],
-  );
-
-  // The page remounts when the family changes (keyed in the layout), so loading starts true.
+  // Decrypted posts come from this browser's local store.
   useEffect(() => {
     let cancelled = false;
-    fetchPosts(familyId)
-      .then((page) => {
-        if (!cancelled) applyPage(page, false);
+    e2ee
+      .listPosts(familyId, { limit: shown })
+      .then(async (p) => {
+        if (cancelled) return;
+        setPage(p);
+        if (p.posts.some((x) => x.author !== me && !nameOf(x.author))) void reloadPeople();
+        if (Date.now() - lastPrune.current > PRUNE_EVERY_MS && p.posts.length) {
+          lastPrune.current = Date.now();
+          await e2ee.pruneDeleted(familyId, p.posts).catch(() => 0);
+        }
       })
       .catch((e) => {
-        if (!cancelled) setError(errorMessage(e));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setError(e2eeErrorText(e, t));
       });
     return () => {
       cancelled = true;
     };
-  }, [familyId, applyPage]);
+    // nameOf/reloadPeople change with the member list; reloading posts for that is not needed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [e2ee, familyId, shown, tick, me, t]);
 
-  async function loadOlder() {
+  async function remove(p: StoredPost) {
+    if (!confirm(t("confirm_delete_post"))) return;
+    setError("");
     try {
-      applyPage(await fetchPosts(familyId, posts[posts.length - 1]?.created_at), true);
+      await e2ee.deletePost(p);
     } catch (e) {
-      setError(errorMessage(e));
+      setError(e2eeErrorText(e, t));
     }
   }
 
-  // Live updates for new and deleted posts in this family.
-  useEffect(() => {
-    const sb = supabase();
-    const channel = sb
-      .channel(`posts:${familyId}`)
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "posts", filter: `family_id=eq.${familyId}` },
-        (payload) => {
-          const p = payload.new as Post;
-          setPosts((prev) => (prev.some((x) => x.id === p.id) ? prev : [p, ...prev]));
-          void signUrls([p]);
-          if (p.author_id !== me) void reloadPeople();
-        },
-      )
-      .on("postgres_changes", { event: "DELETE", schema: "public", table: "posts" }, (payload) => {
-        const id = (payload.old as { id?: string }).id;
-        if (id) setPosts((prev) => prev.filter((x) => x.id !== id));
-      })
-      .subscribe();
-    return () => {
-      void sb.removeChannel(channel);
-    };
-  }, [familyId, me, signUrls, reloadPeople]);
-
-  async function remove(p: Post) {
-    if (!confirm(t("confirm_delete_post"))) return;
-    const { error } = await supabase().from("posts").delete().eq("id", p.id);
-    if (error) return setError(errorMessage(error));
-    if (p.image_path) await supabase().storage.from(MEDIA_BUCKET).remove([p.image_path]);
-    setPosts((prev) => prev.filter((x) => x.id !== p.id));
+  if (group.kind === "waiting") {
+    return (
+      <Card className="flex flex-col gap-3" data-testid="feed-waiting">
+        <h2 className="flex items-center gap-2 text-lg font-semibold">
+          <span className="size-4 shrink-0 animate-spin rounded-full border-2 border-line border-t-accent" aria-hidden="true" />
+          {t("feed_waiting_title")}
+        </h2>
+        <p className="text-muted">{t("feed_waiting_body")}</p>
+      </Card>
+    );
   }
+
+  const unauthorized = group.kind === "ready" && group.unauthorized;
+  const posts = page?.posts ?? [];
 
   return (
     <div className="flex flex-col gap-4">
-      <Composer
-        familyId={familyId}
-        onPosted={(p) => {
-          setPosts((prev) => (prev.some((x) => x.id === p.id) ? prev : [p, ...prev]));
-          void signUrls([p]);
-        }}
-      />
+      <div className="flex justify-end">
+        <LockBadge label={t("e2ee_badge_long")} title={t("e2ee_badge_long")} />
+      </div>
+      {unauthorized && (
+        <p role="alert" className="rounded-xl border border-danger p-3 text-danger" data-testid="feed-untrusted">
+          {t("feed_untrusted_warning")}
+        </p>
+      )}
+      {group.kind === "error" && <ErrorText>{t("feed_error")}</ErrorText>}
+      {group.kind === "ready" && !unauthorized && <Composer e2ee={e2ee} familyId={familyId} />}
       <ErrorText>{error}</ErrorText>
-      {loading ? (
+      {group.kind === "loading" && !page ? (
         <Spinner />
       ) : posts.length === 0 ? (
-        <p className="py-10 text-center text-muted">{t("no_posts")}</p>
+        group.kind === "ready" && <p className="py-10 text-center text-muted">{t("no_posts")}</p>
       ) : (
         <>
           {posts.map((p) => (
-            <Card key={p.id} className="flex flex-col gap-3">
+            <Card key={p.messageId} className="flex flex-col gap-3" data-testid="post">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <p className="font-semibold">{nameOf(p.author_id) ?? t("family_member")}</p>
+                  <p className="font-semibold">{nameOf(p.author) ?? t("family_member")}</p>
                   <p className="text-sm text-muted">
-                    <time dateTime={p.created_at} title={new Date(p.created_at).toLocaleString()}>
-                      {when(p.created_at)}
+                    <time dateTime={p.sentAt} title={new Date(p.sentAt).toLocaleString()}>
+                      {when(p.sentAt)}
                     </time>
                   </p>
                 </div>
-                {(p.author_id === me || isAdmin(currentRole)) && (
+                {(p.author === me || isAdmin(currentRole)) && (
                   <Button variant="danger" className="min-h-9 px-2 text-sm" onClick={() => remove(p)}>
                     {t("delete")}
                   </Button>
                 )}
               </div>
-              {p.body && <p className="whitespace-pre-wrap leading-relaxed">{p.body}</p>}
-              {p.image_path &&
-                (urls[p.image_path] ? (
-                  // eslint-disable-next-line @next/next/no-img-element -- signed URLs, not optimizable
-                  <img src={urls[p.image_path]} alt="" className="w-full rounded-xl border border-line" loading="lazy" />
-                ) : (
-                  <div className="aspect-video w-full animate-pulse rounded-xl bg-accent-soft" />
-                ))}
+              {p.body && (
+                <p className="whitespace-pre-wrap leading-relaxed" data-testid="post-body" dir="auto">
+                  {p.body}
+                </p>
+              )}
+              <PostPhotos e2ee={e2ee} attachments={p.attachments} />
             </Card>
           ))}
-          {hasMore && (
-            <Button variant="secondary" onClick={loadOlder}>
+          {page?.more && (
+            <Button variant="secondary" onClick={() => setShown((n) => n + PAGE)}>
               {t("older_posts")}
             </Button>
           )}
@@ -177,7 +175,63 @@ export default function FeedPage() {
   );
 }
 
-function Composer({ familyId, onPosted }: { familyId: string; onPosted: (p: Post) => void }) {
+/** Each photo is a full image plus a thumbnail; show the thumbnail, open the full image on tap. */
+function PostPhotos({ e2ee, attachments }: { e2ee: E2EE; attachments: PostAttachment[] }) {
+  const fulls = attachments.filter((a) => a.role !== "thumb");
+  const thumbs = attachments.filter((a) => a.role === "thumb");
+  return (
+    <>
+      {fulls.map((full, i) => (
+        <EncryptedPhoto key={full.path} e2ee={e2ee} full={full} thumb={thumbs[i] ?? null} />
+      ))}
+    </>
+  );
+}
+
+const urlCache = new Map<string, Promise<string>>();
+
+function decryptedUrl(e2ee: E2EE, a: PostAttachment): Promise<string> {
+  let p = urlCache.get(a.path);
+  if (!p) {
+    p = e2ee.attachmentBytes(a).then((bytes) => URL.createObjectURL(new Blob([bytes as BlobPart], { type: a.mime })));
+    p.catch(() => urlCache.delete(a.path));
+    urlCache.set(a.path, p);
+  }
+  return p;
+}
+
+function EncryptedPhoto({ e2ee, full, thumb }: { e2ee: E2EE; full: PostAttachment; thumb: PostAttachment | null }) {
+  const { t } = useI18n();
+  const [showFull, setShowFull] = useState(!thumb);
+  const target = showFull || !thumb ? full : thumb;
+  const [urls, setUrls] = useState<Record<string, string | null>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    decryptedUrl(e2ee, target).then(
+      (url) => !cancelled && setUrls((u) => ({ ...u, [target.path]: url })),
+      () => !cancelled && setUrls((u) => ({ ...u, [target.path]: null })),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [e2ee, target]);
+
+  // While the full image loads, keep showing the thumbnail.
+  const url = urls[target.path] ?? (thumb ? urls[thumb.path] : undefined);
+  if (urls[target.path] === null) return <p className="text-sm text-muted">{t("photo_unavailable")}</p>;
+  if (!url) {
+    return <div className="w-full animate-pulse rounded-xl bg-accent-soft" style={{ aspectRatio: `${full.w} / ${full.h}` }} />;
+  }
+  return (
+    <button type="button" className="block w-full" onClick={() => setShowFull(true)} disabled={showFull}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- decrypted in the browser, served from a blob URL */}
+      <img src={url} alt="" width={full.w} height={full.h} data-testid="post-photo" className="h-auto w-full rounded-xl border border-line" />
+    </button>
+  );
+}
+
+function Composer({ e2ee, familyId }: { e2ee: E2EE; familyId: string }) {
   const [body, setBody] = useState("");
   const [file, setFileState] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -199,26 +253,13 @@ function Composer({ familyId, onPosted }: { familyId: string; onPosted: (p: Post
     setBusy(true);
     setError("");
     try {
-      const sb = supabase();
-      let image_path: string | null = null;
-      if (file) {
-        const jpeg = await toJpeg(file);
-        image_path = `${familyId}/posts/${crypto.randomUUID()}.jpg`;
-        const { error } = await sb.storage.from(MEDIA_BUCKET).upload(image_path, jpeg, { contentType: "image/jpeg" });
-        if (error) throw error;
-      }
-      const { data, error } = await sb
-        .from("posts")
-        .insert({ family_id: familyId, body: body.trim(), image_path })
-        .select()
-        .single();
-      if (error) throw error;
-      onPosted(data as Post);
+      const photos = file ? [await photoPair(file)] : [];
+      await e2ee.sendPost(familyId, body.trim(), photos);
       setBody("");
       setFile(null);
       if (fileInput.current) fileInput.current.value = "";
     } catch (err) {
-      setError(errorMessage(err));
+      setError(e2eeErrorText(err, t));
     } finally {
       setBusy(false);
     }
@@ -233,6 +274,7 @@ function Composer({ familyId, onPosted }: { familyId: string; onPosted: (p: Post
           rows={3}
           maxLength={5000}
           value={body}
+          dir="auto"
           onChange={(e) => setBody(e.target.value)}
         />
         {preview && (

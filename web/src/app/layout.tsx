@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { AppProvider } from "@/components/AppProvider";
+import { E2EEProvider } from "@/components/E2EEProvider";
 import { I18nProvider } from "@/lib/i18n/I18nProvider";
 import "./globals.css";
 
@@ -21,7 +22,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" dir="ltr" className="h-full antialiased" suppressHydrationWarning>
       <body className="min-h-full font-sans">
         <I18nProvider>
-          <AppProvider>{children}</AppProvider>
+          <AppProvider>
+            <E2EEProvider>{children}</E2EEProvider>
+          </AppProvider>
         </I18nProvider>
       </body>
     </html>
