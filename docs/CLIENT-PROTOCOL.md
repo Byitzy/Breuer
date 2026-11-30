@@ -194,6 +194,19 @@ plaintext is UTF-8 JSON:
     circle when statuses change.
 - Updating an entry: new ciphertext with a new key (a new `terms_key`
   message); deleting: delete the row.
+- **Audience changes (all audiences, one rule for every app):**
+  - Someone **joins** the audience group (new member or new device): the
+    author's devices re-send the *current* key of each of the author's
+    entries for that group as `terms_key` messages, so the audience always
+    sees the current entries (entries are current state, not history).
+  - Someone **leaves** the audience group (removed device, person leaving the
+    family, removed from the circle): the author's devices re-encrypt each of
+    the author's entries for that group with a new key and send the new keys,
+    so the person who left cannot read later versions.
+  - Only keys sent by the entry's author are accepted.
+  - A device that missed a key (for example it had no key packages when the
+    key was sent) gets it at the next re-send; the author's devices also
+    re-send all current keys once a day if the group's membership changed.
 - The UI must explain plainly, when "People I'm on good terms with" is
   chosen, that everyone on that list can see who else is on it.
 - Statuses are labelled in English and Yiddish; never shown to anyone outside
