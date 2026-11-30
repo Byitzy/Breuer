@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -147,6 +148,7 @@ fun FamilyTab(
     onNameChanged: (String) -> Unit,
     onSignOut: () -> Unit,
     onLeave: (String, (Int?) -> Unit) -> Unit,
+    onOpenDevices: () -> Unit,
 ) {
     val vm = keyedViewModel("family-${ctx.familyId}-${ctx.userId}-${ctx.role}") { FamilyViewModel(container.repository, ctx) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -233,6 +235,23 @@ fun FamilyTab(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                        }
+                    }
+                }
+                item(key = "devices") {
+                    OutlinedButton(
+                        onClick = onOpenDevices,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    ) {
+                        Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.devices_open))
+                            Text(
+                                stringResource(R.string.devices_open_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }

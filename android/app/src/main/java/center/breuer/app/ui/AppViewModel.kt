@@ -54,7 +54,10 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
                                 refresh()
                             }
                         }
-                        is SessionStatus.NotAuthenticated -> _state.value = AppUiState(phase = Phase.SIGNED_OUT)
+                        is SessionStatus.NotAuthenticated -> {
+                            container.stopE2ee()
+                            _state.value = AppUiState(phase = Phase.SIGNED_OUT)
+                        }
                         is SessionStatus.Initializing -> _state.update { it.copy(phase = Phase.LOADING) }
                         is SessionStatus.RefreshFailure -> {
                             // Offline or server unreachable: keep what we have, otherwise offer a retry.
@@ -77,6 +80,8 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
             }
             if (_state.value.userId != uid) _state.value = AppUiState(phase = Phase.LOADING, userId = uid)
             runCatching {
+                // Registers this phone as a device (or loads it) as soon as someone is signed in.
+                container.e2ee(uid)
                 val profile = repo.myProfile()
                 val memberships = repo.myMemberships().filter { it.families != null }
                 val stored = preferFamilyId ?: container.preferences.currentSelectedFamilyId()
@@ -119,6 +124,7 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
 
     fun signOut() {
         viewModelScope.launch {
+            container.stopE2ee()
             runCatching { repo.signOut() }
             container.preferences.setSelectedFamilyId(null)
             _state.value = AppUiState(phase = Phase.SIGNED_OUT)

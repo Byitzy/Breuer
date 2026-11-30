@@ -39,24 +39,6 @@ data class Membership(
 )
 
 @Serializable
-data class Post(
-    val id: String,
-    @SerialName("family_id") val familyId: String,
-    @SerialName("author_id") val authorId: String,
-    val body: String = "",
-    @SerialName("image_path") val imagePath: String? = null,
-    @SerialName("created_at") val createdAt: String,
-)
-
-@Serializable
-data class NewPost(
-    @SerialName("family_id") val familyId: String,
-    @SerialName("author_id") val authorId: String,
-    val body: String,
-    @SerialName("image_path") val imagePath: String? = null,
-)
-
-@Serializable
 data class Event(
     val id: String,
     @SerialName("family_id") val familyId: String,

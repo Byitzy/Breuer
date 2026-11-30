@@ -9,9 +9,10 @@ Design and reasons: `docs/ENCRYPTION.md`.
 
 On first sign-in on a device:
 
-1. Create a `CryptoDevice` (user id = auth user id, device id = random UUID),
-   then insert a `devices` row (`platform`, `label`, `mls_signature_key`) and
-   use the row's `id` as the device id from then on.
+1. Generate a random UUID and create the `CryptoDevice` with it (user id =
+   auth user id), then insert the `devices` row **with that same UUID as its
+   `id`** (`platform`, `label`, `mls_signature_key`), so the row id equals the
+   device id inside the MLS credential.
 2. Persist device state with `export_sealed_state`, sealed with a local key:
    iOS Keychain, Android Keystore-wrapped key, web a non-extractable WebCrypto
    key in IndexedDB. Save after every operation that changes state.
@@ -35,6 +36,24 @@ On first sign-in on a device:
 5. "Devices" screen in settings: list own devices; remove one (revoke row,
    publish device list without it). Removing a lost phone also removes it
    from every group (section 3).
+
+## 1a. Wire formats (all apps must match exactly)
+
+- **Device list with identity key:** `device_lists.signed_list` is
+  `"BRDL"` (4 ASCII bytes) `|| 0x01 || identity public key (32 bytes) ||
+  signed device list bytes`. Readers verify the signed list with that key
+  (and the previously seen list, to reject rollback) and **pin the identity
+  key per person on first sight**; a different key later is refused and shown
+  as a warning.
+- **QR text for approval:** `BRLINK1.<link_requests row id>.<base64url, no
+  padding, of the LinkRequest bytes>`. The approving device loads that row and
+  checks its `new_device_public_key` matches before approving. Scanners also
+  accept plain base64; producers always write `BRLINK1`.
+- **Backup history** (inside the encrypted backup):
+  `{"v":1,"posts":[{"message_id":n,"group_id":"uuid","sender_user":"uuid",
+  "sender_device":"uuid","post":{...}}],"deleted":[message ids]}`. Merge with
+  the server copy before each upload; on `version_rollback` (409) re-fetch,
+  merge and retry.
 
 ## 2. Group founding
 
@@ -106,6 +125,19 @@ plaintext is UTF-8 JSON:
   the encrypted backup so new devices can restore history.
 - The old plaintext `posts` table and `family-media` bucket are no longer
   used by the apps; a later migration drops them.
+
+## 5a. Known gaps (to close later)
+
+- **Identity reset:** someone who loses every device and the recovery code
+  cannot start over, because others pin their old identity key. Needs a
+  "reset my encryption" flow that other members confirm.
+- Joining with a last-resort key package should be followed by a self-update
+  and a fresh last-resort package; the core does not yet report which package
+  was used.
+- Backups re-upload the whole history; needs compaction or chunking before
+  histories get large.
+- Decrypted posts cached on Android are not encrypted at rest beyond the
+  app's private storage (web encrypts its cache; iOS uses file protection).
 
 ## 6. Platform rules
 

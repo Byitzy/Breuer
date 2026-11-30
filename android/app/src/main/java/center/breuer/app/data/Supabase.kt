@@ -11,8 +11,6 @@ import io.github.jan.supabase.storage.Storage
 import kotlinx.serialization.json.Json
 
 object SupabaseConfig {
-    const val MEDIA_BUCKET = "family-media"
-
     val isConfigured: Boolean
         get() = BuildConfig.SUPABASE_URL.startsWith("http") && BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
 

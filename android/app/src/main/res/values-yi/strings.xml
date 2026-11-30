@@ -141,4 +141,67 @@
 
     <string name="language_title">שפראך</string>
     <string name="language_system">ווי דער טעלעפאן</string>
+
+    <string name="feed_setup_title">איינשטעלן דעם טעלעפאן</string>
+    <string name="feed_setup_body">משפחה פאסטס און בילדער זענען פארשלאסן פון איין עק ביזן צווייטן: נאר די משפחה׳ס אייגענע מכשירים קענען זיי לייענען. שטעלט איין דעם טעלעפאן כדי צו זען און שיקן פאסטס.</string>
+    <string name="feed_setup_action">איינשטעלן</string>
+    <string name="feed_waiting_title">כמעט גרייט</string>
+    <string name="feed_waiting_body">דער טעלעפאן איז איינגעשטעלט. א מכשיר פון א משפחה מיטגליד וועט אים אליין צולייגן צו די משפחה נייעס ווען יענער מכשיר איז נעקסטע מאל אנליין. ציט אראפ כדי נאכאמאל צו קוקן.</string>
+    <string name="feed_blocked_title">די נייעס זענען אפגעשטעלט פאר אייער זיכערקייט</string>
+    <string name="feed_blocked_body">א מכשיר וואס זיין בעל הבית האט נישט באשטעטיגט איז צוגעלייגט געווארן צו די משפחה נייעס. מען קען נישט שיקן ביז די אפ פון א משפחה מיטגליד נעמט אים ארויס, וואס געשעט אליין.</string>
+    <string name="feed_device_failed">מען האט נישט געקענט איינשטעלן דעם טעלעפאן פאר פארשלאסענע פאסטס. קוקט איבער די אינטערנעט פארבינדונג און פרובירט נאכאמאל.</string>
+    <string name="feed_encrypted_note">פארשלאסן פון איין עק ביזן צווייטן</string>
+    <string name="feed_photo_unavailable">מען האט נישט געקענט לאדן דאס בילד.</string>
+    <string name="feed_photo_open">עפענען דאס בילד</string>
+
+    <string name="setup_title">איינשטעלן דעם טעלעפאן</string>
+    <string name="setup_first_title">אייער צוריקשטעל־קאוד</string>
+    <string name="setup_first_body">דאס איז אייער ערשטער מכשיר. ברויער וועט מאכן א צוריקשטעל־קאוד: 24 ווערטער מיט וועלכע איר קענט איינשטעלן א נייעם טעלעפאן אויב איר פארלירט דעם. אן דעם קאוד און אן אן אנדער מכשיר פון אייך, קען קיינער נישט צוריקברענגען אייערע משפחה פאסטס, אפילו נישט מיר.</string>
+    <string name="setup_first_action">מאכן מיין צוריקשטעל־קאוד</string>
+    <string name="setup_code_title">שרייבט אראפ אייער צוריקשטעל־קאוד</string>
+    <string name="setup_code_body">שרייבט די 24 ווערטער אויף א פאפיר, אין דעם סדר, און האלט דאס פאפיר אויף א זיכערן ארט. מען ווייזט זיי נאר איין מאל. ווער עס האט זיי קען לייענען אייערע משפחה פאסטס.</string>
+    <string name="setup_code_confirm">איך האב עס אראפגעשריבן</string>
+    <string name="setup_other_title">צולייגן דעם טעלעפאן</string>
+    <string name="setup_other_body">איר ניצט שוין ברויער אויף אן אנדער מכשיר. באשטעטיגט דעם טעלעפאן פון יענעם מכשיר, אדער ניצט אייער צוריקשטעל־קאוד.</string>
+    <string name="setup_approve_action">באשטעטיגן פון מיין אנדער מכשיר</string>
+    <string name="setup_recovery_action">ניצן מיין צוריקשטעל־קאוד</string>
+    <string name="setup_link_title">באשטעטיגן פון אייער אנדער מכשיר</string>
+    <string name="setup_link_body">אויף אייער אנדער מכשיר, עפנט משפחה, דערנאך מיינע מכשירים, דערנאך צולייגן א מכשיר, און סקענט דעם קאוד.</string>
+    <string name="setup_link_qr">קאוד צו סקענען פון אייער אנדער מכשיר</string>
+    <string name="setup_link_waiting">מען ווארט אויף אייער אנדער מכשיר…</string>
+    <string name="setup_compare">קוקט אז דער אנדערער מכשיר ווייזט די זעלבע נומער:</string>
+    <string name="setup_codes_match">די נומערן זענען די זעלבע</string>
+    <string name="setup_codes_differ">זיי זענען נישט די זעלבע</string>
+    <string name="setup_link_mismatch">די נומערן זענען נישט געווען די זעלבע, דערפאר איז דער טעלעפאן נישט צוגעלייגט געווארן. הייבט אן פון אנפאנג.</string>
+    <string name="setup_recovery_title">שרייבט אריין אייער צוריקשטעל־קאוד</string>
+    <string name="setup_recovery_label">צוריקשטעל־קאוד (24 ווערטער)</string>
+    <string name="setup_recovery_restore">צוריקשטעלן</string>
+    <string name="setup_error_recovery">דער צוריקשטעל־קאוד איז נישט ריכטיג. קוקט איבער יעדעס ווארט און פרובירט נאכאמאל.</string>
+    <string name="setup_error_no_backup">פאר דעם חשבון איז נאך נישט איינגעשטעלט קיין צוריקשטעל־קאוד.</string>
+    <string name="setup_error_taken">אן אנדער מכשיר פון אייך איז איינגעשטעלט געווארן אין דער זעלבער מינוט. באשטעטיגט דעם טעלעפאן פון יענעם מכשיר.</string>
+    <string name="setup_done">דער טעלעפאן איז גרייט.</string>
+
+    <string name="devices_title">מיינע מכשירים</string>
+    <string name="devices_open">מיינע מכשירים</string>
+    <string name="devices_open_hint">טעלעפאנען און קאמפיוטערס וואס קענען לייענען אייערע משפחה פאסטס</string>
+    <string name="devices_this">דער טעלעפאן</string>
+    <string name="devices_trusted">באשטעטיגט</string>
+    <string name="devices_untrusted">נישט באשטעטיגט</string>
+    <string name="devices_remove">ארויסנעמען</string>
+    <string name="devices_remove_title">ארויסנעמען דעם מכשיר?</string>
+    <string name="devices_remove_body">%1$s וועט מער נישט קענען לייענען נייע משפחה פאסטס. טוט דאס אויב א מכשיר איז פארלוירן אדער נישט מער אייערס.</string>
+    <string name="devices_add">צולייגן א מכשיר</string>
+    <string name="devices_error_remove">מען האט נישט געקענט ארויסנעמען דעם מכשיר.</string>
+    <string name="devices_not_ready">שטעלט קודם איין דעם טעלעפאן. דערנאך קענט איר דא זען און פארוואלטן אייערע מכשירים.</string>
+    <string name="devices_platform_android">אנדרויד</string>
+    <string name="devices_platform_ios">אייפאון אדער אייפעד</string>
+    <string name="devices_platform_web">וועב בלעטערער</string>
+
+    <string name="approve_title">צולייגן א מכשיר</string>
+    <string name="approve_body">אויף דעם נייעם מכשיר, קלייבט באשטעטיגן פון מיין אנדער מכשיר, און דערנאך סקענט דעם קאוד וואס ער ווייזט.</string>
+    <string name="approve_camera_needed">ברויער דארף די קאמערע כדי צו סקענען דעם קאוד. מען ניצט זי נאר ווען דער בילדשירעם איז אפן.</string>
+    <string name="approve_camera_allow">ערלויבן די קאמערע</string>
+    <string name="approve_done">דער נייער מכשיר ווערט צוגעלייגט. ער וועט זיין גרייט אין א מינוט.</string>
+    <string name="approve_rejected">דער נייער מכשיר איז נישט צוגעלייגט געווארן.</string>
+    <string name="approve_error_code">דאס איז נישט קיין קאוד פון א נייעם ברויער מכשיר, אדער ער איז שוין אויסגעגאנגען.</string>
 </resources>

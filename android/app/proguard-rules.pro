@@ -9,3 +9,8 @@
 # Ktor / OkHttp optional dependencies
 -dontwarn org.slf4j.**
 -dontwarn java.lang.management.**
+# JNA and the UniFFI bindings of the encryption core: called through reflection and JNI.
+-keep class com.sun.jna.** { *; }
+-keepclassmembers class * extends com.sun.jna.** { public *; }
+-keep class center.breuer.crypto.** { *; }
+-dontwarn java.awt.**

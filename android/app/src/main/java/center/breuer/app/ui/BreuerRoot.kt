@@ -12,6 +12,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import center.breuer.app.AppContainer
 import center.breuer.app.R
+import center.breuer.app.ui.devices.ApproveDeviceScreen
+import center.breuer.app.ui.devices.DeviceSetupScreen
+import center.breuer.app.ui.devices.DevicesScreen
 import center.breuer.app.ui.main.MainScreen
 import center.breuer.app.ui.onboarding.OnboardingScreen
 import center.breuer.app.ui.signin.SignInScreen
@@ -23,6 +26,9 @@ import kotlinx.serialization.Serializable
 @Serializable data object SignInRoute
 @Serializable data class OnboardingRoute(val addFamily: Boolean = false)
 @Serializable data object MainRoute
+@Serializable data object DeviceSetupRoute
+@Serializable data object DevicesRoute
+@Serializable data object ApproveDeviceRoute
 
 @Composable
 fun BreuerRoot(container: AppContainer) {
@@ -80,7 +86,29 @@ fun BreuerRoot(container: AppContainer) {
                 container = container,
                 appViewModel = appViewModel,
                 onAddFamily = { nav.navigate(OnboardingRoute(addFamily = true)) },
+                onOpenDeviceSetup = { nav.navigate(DeviceSetupRoute) { launchSingleTop = true } },
+                onOpenDevices = { nav.navigate(DevicesRoute) { launchSingleTop = true } },
             )
+        }
+        composable<DeviceSetupRoute> {
+            val uid = state.userId
+            if (uid == null) LoadingBox() else DeviceSetupScreen(container.e2ee(uid), onDone = { nav.popBackStack() })
+        }
+        composable<DevicesRoute> {
+            val uid = state.userId
+            if (uid == null) {
+                LoadingBox()
+            } else {
+                DevicesScreen(
+                    manager = container.e2ee(uid),
+                    onBack = { nav.popBackStack() },
+                    onAddDevice = { nav.navigate(ApproveDeviceRoute) { launchSingleTop = true } },
+                )
+            }
+        }
+        composable<ApproveDeviceRoute> {
+            val uid = state.userId
+            if (uid == null) LoadingBox() else ApproveDeviceScreen(container.e2ee(uid), onBack = { nav.popBackStack() })
         }
     }
 }

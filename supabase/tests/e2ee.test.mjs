@@ -545,4 +545,18 @@ await t('realtime publishes MLS messages and welcomes', async () => {
   for (const n of ['mls_messages', 'mls_welcomes', 'posts', 'events']) assert.ok(names.includes(n), n);
 });
 
+await t('follow-up: family admin can delete encrypted photos in the family folder; others cannot', async () => {
+  const ins = `insert into storage.objects (bucket_id, name) values ('encrypted-media', $1)`;
+  await as(ids.kid, ins, [`${groupA}/admin-delete-test`]);
+  const del = `delete from storage.objects where bucket_id = 'encrypted-media' and name = $1 returning id`;
+  assert.equal((await as(ids.ben, del, [`${groupA}/admin-delete-test`])).rows.length, 0);
+  assert.equal((await as(ids.bob, del, [`${groupA}/admin-delete-test`])).rows.length, 0);
+  assert.equal((await as(ids.ana, del, [`${groupA}/admin-delete-test`])).rows.length, 1);
+});
+
+await t('follow-up: group membership changes are published to realtime', async () => {
+  const r = await db.query(`select tablename from pg_publication_tables where pubname = 'supabase_realtime'`);
+  assert.ok(r.rows.map((x) => x.tablename).includes('group_members'));
+});
+
 console.log(`\n${passed} passed`);

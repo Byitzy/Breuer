@@ -161,4 +161,71 @@
     <string name="language_system">Same as phone</string>
     <string name="language_english" translatable="false">English</string>
     <string name="language_yiddish" translatable="false">אידיש</string>
+
+    <!-- Encrypted feed: device states -->
+    <string name="feed_setup_title">Set up this phone</string>
+    <string name="feed_setup_body">Family posts and photos are end-to-end encrypted: only the family\'s own devices can read them. Set up this phone to see and share posts.</string>
+    <string name="feed_setup_action">Set up</string>
+    <string name="feed_waiting_title">Almost ready</string>
+    <string name="feed_waiting_body">This phone is set up. A family member\'s device adds it to the family feed automatically the next time that device is online. Pull down to check again.</string>
+    <string name="feed_blocked_title">Feed paused for your safety</string>
+    <string name="feed_blocked_body">A device that its owner did not approve was added to the family feed. Posting is paused until a family member\'s app removes it, which happens automatically.</string>
+    <string name="feed_device_failed">This phone could not be set up for encrypted posts. Please check your internet connection and try again.</string>
+    <string name="feed_encrypted_note">End-to-end encrypted</string>
+    <string name="feed_photo_unavailable">The photo could not be loaded.</string>
+    <string name="feed_photo_open">Open photo</string>
+
+    <!-- Device setup -->
+    <string name="setup_title">Set up this phone</string>
+    <string name="setup_first_title">Your recovery code</string>
+    <string name="setup_first_body">This is your first device. Breuer will create a recovery code: 24 words that let you set up a new phone if you lose this one. Without the code and without another of your devices, nobody can recover your family posts, not even us.</string>
+    <string name="setup_first_action">Create my recovery code</string>
+    <string name="setup_code_title">Write down your recovery code</string>
+    <string name="setup_code_body">Write these 24 words on paper, in this order, and keep the paper somewhere safe. They are shown only once. Anyone who has them can read your family posts.</string>
+    <string name="setup_code_confirm">I wrote it down</string>
+    <string name="setup_other_title">Add this phone</string>
+    <string name="setup_other_body">You already use Breuer on another device. Approve this phone from that device, or use your recovery code.</string>
+    <string name="setup_approve_action">Approve from my other device</string>
+    <string name="setup_recovery_action">Use my recovery code</string>
+    <string name="setup_link_title">Approve from your other device</string>
+    <string name="setup_link_body">On your other device, open Family, then My devices, then Add a device, and scan this code.</string>
+    <string name="setup_link_qr">Code for your other device to scan</string>
+    <string name="setup_link_waiting">Waiting for your other device…</string>
+    <string name="setup_compare">Check that the other device shows the same number:</string>
+    <string name="setup_codes_match">The numbers match</string>
+    <string name="setup_codes_differ">They do not match</string>
+    <string name="setup_link_mismatch">The numbers did not match, so this phone was not added. Please start again.</string>
+    <string name="setup_recovery_title">Enter your recovery code</string>
+    <string name="setup_recovery_label">Recovery code (24 words)</string>
+    <string name="setup_recovery_restore">Restore</string>
+    <string name="setup_error_recovery">That recovery code is not right. Check each word and try again.</string>
+    <string name="setup_error_no_backup">No recovery code has been set up for this account yet.</string>
+    <string name="setup_error_taken">Another of your devices was set up at the same moment. Approve this phone from that device instead.</string>
+    <string name="setup_done">This phone is ready.</string>
+
+    <!-- My devices -->
+    <string name="devices_title">My devices</string>
+    <string name="devices_open">My devices</string>
+    <string name="devices_open_hint">Phones and computers that can read your family posts</string>
+    <string name="devices_this">This phone</string>
+    <string name="devices_trusted">Approved</string>
+    <string name="devices_untrusted">Not approved</string>
+    <string name="devices_remove">Remove</string>
+    <string name="devices_remove_title">Remove this device?</string>
+    <string name="devices_remove_body">%1$s will no longer be able to read new family posts. Do this if a device is lost or no longer yours.</string>
+    <string name="devices_add">Add a device</string>
+    <string name="devices_error_remove">The device could not be removed.</string>
+    <string name="devices_not_ready">Set up this phone first. Then you can see and manage your devices here.</string>
+    <string name="devices_platform_android">Android</string>
+    <string name="devices_platform_ios">iPhone or iPad</string>
+    <string name="devices_platform_web">Web browser</string>
+
+    <!-- Approving a new device -->
+    <string name="approve_title">Add a device</string>
+    <string name="approve_body">On the new device, choose Approve from my other device, then scan the code it shows.</string>
+    <string name="approve_camera_needed">Breuer needs the camera to scan the code. It is used only while this screen is open.</string>
+    <string name="approve_camera_allow">Allow camera</string>
+    <string name="approve_done">The new device is being added. It will be ready in a moment.</string>
+    <string name="approve_rejected">The new device was not added.</string>
+    <string name="approve_error_code">This is not a code from a new Breuer device, or it has expired.</string>
 </resources>

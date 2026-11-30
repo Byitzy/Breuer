@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Generated UniFFI bindings: they check for java.lang.ref.Cleaner at run time. -->
+    <issue id="NewApi">
+        <ignore path="**/center/breuer/crypto/breuer_crypto.kt" />
+    </issue>
+</lint>

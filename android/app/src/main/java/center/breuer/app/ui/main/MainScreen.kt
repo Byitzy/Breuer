@@ -72,7 +72,13 @@ data class FamilyContext(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen(container: AppContainer, appViewModel: AppViewModel, onAddFamily: () -> Unit) {
+fun MainScreen(
+    container: AppContainer,
+    appViewModel: AppViewModel,
+    onAddFamily: () -> Unit,
+    onOpenDeviceSetup: () -> Unit,
+    onOpenDevices: () -> Unit,
+) {
     val state by appViewModel.state.collectAsStateWithLifecycle()
     val family = state.currentFamily
     val role = state.currentRole
@@ -121,7 +127,7 @@ fun MainScreen(container: AppContainer, appViewModel: AppViewModel, onAddFamily:
         },
     ) { padding ->
         NavHost(tabNav, startDestination = FeedRoute, modifier = Modifier.padding(padding)) {
-            composable<FeedRoute> { FeedTab(container, ctx) }
+            composable<FeedRoute> { FeedTab(container, ctx, onOpenSetup = onOpenDeviceSetup) }
             composable<CalendarRoute> { CalendarTab(container, ctx) }
             composable<FamilyRoute> {
                 FamilyTab(
@@ -132,6 +138,7 @@ fun MainScreen(container: AppContainer, appViewModel: AppViewModel, onAddFamily:
                     onNameChanged = appViewModel::onProfileChanged,
                     onSignOut = appViewModel::signOut,
                     onLeave = appViewModel::leaveFamily,
+                    onOpenDevices = onOpenDevices,
                 )
             }
         }
