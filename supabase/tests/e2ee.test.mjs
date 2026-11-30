@@ -559,4 +559,19 @@ await t('follow-up: group membership changes are published to realtime', async (
   assert.ok(r.rows.map((x) => x.tablename).includes('group_members'));
 });
 
+await t('follow-up: linked family admins moderate the event feed; others cannot', async () => {
+  const feed = (await one(ids.ana, `select id from public.mls_groups where joint_event_id = $1 and kind = 'event_feed'`, [eventId])).id;
+  assert.equal((await one(ids.ana, `select public.is_group_family_admin($1) as ok`, [feed])).ok, true);
+  assert.equal((await one(ids.bob, `select public.is_group_family_admin($1) as ok`, [feed])).ok, true);
+  assert.equal((await one(ids.kid, `select public.is_group_family_admin($1) as ok`, [feed])).ok, false);
+  assert.equal((await one(ids.eve, `select public.is_group_family_admin($1) as ok`, [feed])).ok, false);
+});
+
+await t('follow-up: people sharing a joint event see the linked families names only', async () => {
+  const names = (await as(ids.bea, `select name from public.families order by name`)).rows.map((r) => r.name);
+  assert.ok(names.includes('Breuer') && names.includes('Klein'), names.join(','));
+  assert.equal((await as(ids.eve, `select name from public.families where id = $1`, [famA])).rows.length, 0);
+  assert.equal((await as(ids.bea, `select * from public.family_members where family_id = $1`, [famA])).rows.length, 0);
+});
+
 console.log(`\n${passed} passed`);
