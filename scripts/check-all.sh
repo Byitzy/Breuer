@@ -22,6 +22,10 @@ echo "None found."
 step "Database security rules"
 (cd supabase/tests && { [ -d node_modules ] || npm install --silent; } && npm test --silent)
 
+step "Encryption core"
+(cd crypto && cargo test --quiet 2>&1 | grep -E "^test result" && cargo clippy --quiet --all-targets -- -D warnings && cargo fmt --check)
+echo "Encryption core OK."
+
 step "Email templates"
 node --experimental-strip-types --no-warnings supabase/tests/email-templates.test.ts
 

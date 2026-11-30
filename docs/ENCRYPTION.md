@@ -68,8 +68,8 @@ family's inside joke: in a big family it is easy to forget the current fights).
    shows a **recovery code** (24 words, or a printed card) to write down.
    The backup key encrypts the person's history backup and the identity key;
    only the encrypted backup is uploaded.
-2. **New device, path A (approval):** the new device shows a QR code / short
-   code; an existing signed-in device scans it, checks the code matches, and
+2. **New device, path A (approval):** the new device shows a QR code; an
+   existing signed-in device scans it, both show a 6-digit code to compare, and
    sends the identity key and backup key over an encrypted channel. The new
    device is added to the signed device list and to every conversation.
 3. **New device, path B (recovery code):** typing the recovery code unlocks the
@@ -132,6 +132,20 @@ captions, photos, reactions and chat names are hidden.
 
 All of it stays behind row-level security; ciphertext rows are readable only
 by members of that group.
+
+## Implementation notes (step 1, `crypto/`)
+
+- Approval works by **QR scan only** (the QR carries the new device's key);
+  the 6-digit code is for comparing, not for typing. A typed short code alone
+  could be attacked by a malicious server.
+- The recovery code is 24 BIP39 words (256 bits); the backup key is
+  HKDF-SHA256 over that entropy.
+- The core reports every added or removed device; **the apps must check each
+  one against the person's signed device list** before trusting a commit.
+- Key packages are one-time; each device keeps a stock uploaded and tops it up.
+- Secrets of the last 3 epochs are kept so slightly late messages still
+  decrypt.
+- Details, algorithms and encodings: `crypto/README.md`.
 
 ## Web specifics
 

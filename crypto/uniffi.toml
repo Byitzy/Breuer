@@ -1,0 +1,8 @@
+[bindings.kotlin]
+package_name = "center.breuer.crypto"
+cdylib_name = "breuer_crypto"
+
+[bindings.swift]
+module_name = "BreuerCrypto"
+ffi_module_name = "BreuerCryptoFFI"
+ffi_module_filename = "BreuerCryptoFFI"
