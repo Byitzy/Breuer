@@ -501,12 +501,12 @@ impl LinkRequester {
 /// person as `previous` to reject rollbacks.
 #[uniffi::export]
 pub fn verify_device_list(
-    signed: Vec<u8>,
+    signed_list: Vec<u8>,
     identity_public_key: Vec<u8>,
     previous: Option<DeviceList>,
 ) -> Result<DeviceList> {
     let prev: Option<identity::DeviceList> = previous.map(Into::into);
-    Ok(identity::SignedDeviceList::from_bytes(&signed)?
+    Ok(identity::SignedDeviceList::from_bytes(&signed_list)?
         .verify(&identity_public_key, prev.as_ref())?
         .into())
 }

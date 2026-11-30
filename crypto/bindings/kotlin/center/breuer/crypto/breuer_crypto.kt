@@ -865,7 +865,7 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_breuer_crypto_fn_func_open_backup(`backupKey`: RustBuffer.ByValue,`blob`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_breuer_crypto_fn_func_verify_device_list(`signed`: RustBuffer.ByValue,`identityPublicKey`: RustBuffer.ByValue,`previous`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_breuer_crypto_fn_func_verify_device_list(`signedList`: RustBuffer.ByValue,`identityPublicKey`: RustBuffer.ByValue,`previous`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun ffi_breuer_crypto_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1010,7 +1010,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_breuer_crypto_checksum_func_open_backup() and 0xFFFF) != 38412) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_breuer_crypto_checksum_func_verify_device_list() and 0xFFFF) != 6975) {
+    if ((lib.uniffi_breuer_crypto_checksum_func_verify_device_list() and 0xFFFF) != 46529) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_breuer_crypto_checksum_method_cryptodevice_add_devices() and 0xFFFF) != 37562) {
@@ -3714,13 +3714,13 @@ public object FfiConverterSequenceTypeMemberId: FfiConverterRustBuffer<List<Memb
          * Verifies a signed device list. Pass the last accepted list for that
          * person as `previous` to reject rollbacks.
          */
-    @Throws(CryptoException::class) fun `verifyDeviceList`(`signed`: kotlin.ByteArray, `identityPublicKey`: kotlin.ByteArray, `previous`: DeviceList?): DeviceList {
+    @Throws(CryptoException::class) fun `verifyDeviceList`(`signedList`: kotlin.ByteArray, `identityPublicKey`: kotlin.ByteArray, `previous`: DeviceList?): DeviceList {
             return FfiConverterTypeDeviceList.lift(
     uniffiRustCallWithError(CryptoException) { _status ->
     UniffiLib.uniffi_breuer_crypto_fn_func_verify_device_list(
     
         
-        FfiConverterByteArray.lower(`signed`),
+        FfiConverterByteArray.lower(`signedList`),
         FfiConverterByteArray.lower(`identityPublicKey`),
         FfiConverterOptionalTypeDeviceList.lower(`previous`),_status)
 }

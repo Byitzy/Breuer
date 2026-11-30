@@ -2582,11 +2582,11 @@ public func openBackup(backupKey: Data, blob: Data)throws  -> BackupContents  {
  * Verifies a signed device list. Pass the last accepted list for that
  * person as `previous` to reject rollbacks.
  */
-public func verifyDeviceList(signed: Data, identityPublicKey: Data, previous: DeviceList?)throws  -> DeviceList  {
+public func verifyDeviceList(signedList: Data, identityPublicKey: Data, previous: DeviceList?)throws  -> DeviceList  {
     return try  FfiConverterTypeDeviceList_lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
         uniffiCallStatus in
     uniffi_breuer_crypto_fn_func_verify_device_list(
-        FfiConverterData.lower(signed),
+        FfiConverterData.lower(signedList),
         FfiConverterData.lower(identityPublicKey),
         FfiConverterOptionTypeDeviceList.lower(previous),uniffiCallStatus
     )
@@ -2632,7 +2632,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_breuer_crypto_checksum_func_open_backup() != 38412) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_breuer_crypto_checksum_func_verify_device_list() != 6975) {
+    if (uniffi_breuer_crypto_checksum_func_verify_device_list() != 46529) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_breuer_crypto_checksum_method_cryptodevice_add_devices() != 37562) {

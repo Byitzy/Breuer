@@ -467,7 +467,7 @@ RustBuffer uniffi_breuer_crypto_fn_func_open_backup(RustBuffer backup_key, RustB
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BREUER_CRYPTO_FN_FUNC_VERIFY_DEVICE_LIST
 #define UNIFFI_FFIDEF_UNIFFI_BREUER_CRYPTO_FN_FUNC_VERIFY_DEVICE_LIST
-RustBuffer uniffi_breuer_crypto_fn_func_verify_device_list(RustBuffer signed, RustBuffer identity_public_key, RustBuffer previous, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_breuer_crypto_fn_func_verify_device_list(RustBuffer signed_list, RustBuffer identity_public_key, RustBuffer previous, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_BREUER_CRYPTO_RUSTBUFFER_ALLOC
