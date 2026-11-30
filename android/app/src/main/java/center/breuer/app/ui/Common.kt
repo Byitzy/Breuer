@@ -107,3 +107,9 @@ fun ConfirmDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
+
+/** A small spinner for buttons on a light surface (text buttons, icon buttons). */
+@Composable
+fun SmallProgress() {
+    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+}

@@ -69,6 +69,10 @@ app/src/main/java/center/breuer/app/
   ui/feed/                 encrypted feed: composer, paged list (30 at a time), delete
   ui/calendar/             upcoming events grouped by day with Hebrew dates, new event
   ui/family/               members, invites, my name, language, sign out, leave
+  ui/chats/                encrypted one-on-one and group chats (phones only), photos, replies
+  ui/events/               joint events: link codes, join/leave, schedule with Hebrew dates,
+                           encrypted event feed and event chat, members, archive
+  ui/terms/                the "good terms" tracker (per-entry audience, circle warning)
 app/src/main/java/center/breuer/crypto/   generated UniFFI bindings (copied by the script)
 app/src/main/jniLibs/      libbreuer_crypto.so per ABI (built by the script, committed)
 scripts/build-crypto.sh    builds ../crypto for Android and copies the bindings
@@ -116,6 +120,15 @@ makes a missing library an error.
   most 2048 px (plus a 400 px thumbnail), encrypted on the phone and uploaded to
   `encrypted-media/<group_id>/<uuid>`. Decrypted copies are cached in the app's cache
   directory. The old `posts` table and `family-media` bucket are no longer used.
+- **Chats** (docs/CLIENT-PROTOCOL.md, section 7) are MLS groups of kind `chat`; decrypted
+  messages, group titles and the local unread count live in a second Room database
+  (`chats-<user>.db`). Web devices are never added to chat or event-chat groups.
+- **Joint events** (section 8): the schedule is a plain table; the event feed and chat
+  are MLS groups (`event_feed`, `event_chat`) using the feed and chat formats.
+- **Good terms** (section 9): entries are encrypted with a fresh attachment key; "only
+  me" keys go into the backup's `terms_keys`, other keys travel as `terms_key`
+  messages. New audience devices get the current keys again; after someone leaves,
+  the author's devices re-encrypt their entries with new keys.
 - **All-day events** are stored as local midnight of the chosen day(s).
 - **Hebrew dates** come from `android.icu.util.HebrewCalendar`; formatting is in
   `util/HebrewDateFormatter.kt`: "25 Kislev 5787" in English, "כ״ה כסלו תשפ״ז" in

@@ -116,4 +116,48 @@ class Repository(val client: SupabaseClient) {
     suspend fun deleteEvent(eventId: String) {
         client.from("events").delete { filter { eq("id", eventId) } }
     }
+
+    // ---- People -------------------------------------------------------------
+
+    /** Display names of [userIds] the caller may see (relatives, people sharing a chat or event). */
+    suspend fun names(userIds: Collection<String>): Map<String, String> {
+        if (userIds.isEmpty()) return emptyMap()
+        return client.from("profiles").select {
+            filter { isIn("id", userIds.distinct()) }
+        }.decodeList<Profile>().associate { it.id to it.displayName }
+    }
+
+    /** Names of the caller's families (only families they belong to are readable). */
+    suspend fun familyNames(familyIds: Collection<String>): Map<String, String> {
+        if (familyIds.isEmpty()) return emptyMap()
+        return client.from("families").select(Columns.raw("id, name")) {
+            filter { isIn("id", familyIds.distinct()) }
+        }.decodeList<Family>().associate { it.id to it.name }
+    }
+
+    // ---- Joint event schedule ------------------------------------------------
+
+    suspend fun schedule(eventId: String): List<ScheduleItem> =
+        client.from("joint_event_schedule").select {
+            filter { eq("event_id", eventId) }
+            order("starts_at", Order.ASCENDING)
+        }.decodeList<ScheduleItem>()
+
+    suspend fun addScheduleItem(item: NewScheduleItem) {
+        client.from("joint_event_schedule").insert(item)
+    }
+
+    suspend fun updateScheduleItem(id: String, item: NewScheduleItem) {
+        client.from("joint_event_schedule").update({
+            set("title", item.title)
+            set("starts_at", item.startsAt)
+            set("ends_at", item.endsAt)
+            set("location", item.location)
+            set("notes", item.notes)
+        }) { filter { eq("id", id) } }
+    }
+
+    suspend fun deleteScheduleItem(id: String) {
+        client.from("joint_event_schedule").delete { filter { eq("id", id) } }
+    }
 }

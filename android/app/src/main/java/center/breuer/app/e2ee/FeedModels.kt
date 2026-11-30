@@ -28,12 +28,7 @@ fun PostPayload.isValidFor(groupId: String): Boolean {
     if (runCatching { java.util.UUID.fromString(id) }.isFailure) return false
     if (runCatching { java.time.OffsetDateTime.parse(sentAt) }.isFailure) return false
     if (body.isBlank() && attachments.isEmpty()) return false
-    return attachments.all { a ->
-        a.path.startsWith("$groupId/") && !a.path.contains("..") &&
-            a.mime in setOf("image/jpeg", "image/png", "image/webp") &&
-            (a.role == null || a.role == "thumb") && a.w > 0 && a.h > 0 &&
-            runCatching { java.util.Base64.getDecoder().decode(a.key).size == 77 }.getOrDefault(false)
-    }
+    return attachments.all { it.isValidFor(groupId) }
 }
 
 const val MAX_POST_BODY = 5000
@@ -78,6 +73,12 @@ data class BackupHistory(
     val posts: List<BackupPost> = emptyList(),
     /** `mls_messages` ids of deleted posts, so a merge does not bring them back. */
     val deleted: List<Long> = emptyList(),
+    /**
+     * Keys of good-terms entries (`terms_entries` id to base64 AttachmentKey):
+     * the person's "only me" entries and keys received for other audiences
+     * (docs/CLIENT-PROTOCOL.md, section 9).
+     */
+    @SerialName("terms_keys") val termsKeys: Map<String, String> = emptyMap(),
 )
 
 @Serializable

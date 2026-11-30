@@ -12,6 +12,8 @@ import io.github.jan.supabase.storage.storage
 import io.ktor.http.ContentType
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.time.Instant
@@ -131,12 +133,12 @@ class SupabaseE2eeServer(private val client: SupabaseClient) : E2eeServer {
     override suspend fun familyGroups(): List<GroupRow> =
         client.from("mls_groups").select(Columns.raw("id, kind, epoch, family_id")) {
             filter { eq("kind", "family") }
-        }.decodeList<GroupJson>().map { GroupRow(it.id, it.kind, it.epoch, it.familyId) }
+        }.decodeList<GroupJson>().map { it.toRow() }
 
     override suspend fun group(groupId: String): GroupRow? =
         client.from("mls_groups").select(Columns.raw("id, kind, epoch, family_id")) {
             filter { eq("id", groupId) }
-        }.decodeSingleOrNull<GroupJson>()?.let { GroupRow(it.id, it.kind, it.epoch, it.familyId) }
+        }.decodeSingleOrNull<GroupJson>()?.toRow()
 
     override suspend fun groupMembers(groupId: String): List<String> =
         client.from("group_members").select(Columns.raw("user_id")) {
@@ -249,6 +251,180 @@ class SupabaseE2eeServer(private val client: SupabaseClient) : E2eeServer {
         runCatching { client.storage.from(MEDIA_BUCKET).delete(paths) }
     }
 
+    // ---- All groups -----------------------------------------------------------------------
+
+    override suspend fun groups(): List<GroupRow> =
+        client.from("mls_groups").select(Columns.raw("id, kind, epoch, family_id, chat_id, joint_event_id, owner_user_id"))
+            .decodeList<GroupJson>().map { it.toRow() }
+
+    // ---- Chats -------------------------------------------------------------------------------
+
+    override suspend fun createChat(memberIds: List<String>, isDirect: Boolean): ChatCreated =
+        client.postgrest.rpc(
+            "create_chat",
+            buildJsonObject {
+                put("member_ids", JsonArray(memberIds.map { JsonPrimitive(it) }))
+                put("is_direct", isDirect)
+            },
+        ).decodeList<ChatCreatedJson>().single().let { ChatCreated(it.chatId, it.groupId) }
+
+    override suspend fun addChatMember(chatId: String, userId: String) {
+        client.postgrest.rpc(
+            "add_chat_member",
+            buildJsonObject {
+                put("p_chat", chatId)
+                put("p_user", userId)
+            },
+        )
+    }
+
+    override suspend fun leaveChat(chatId: String) {
+        client.postgrest.rpc("leave_chat", buildJsonObject { put("p_chat", chatId) })
+    }
+
+    override suspend fun chats(): List<ChatRow> =
+        client.from("chats").select(Columns.raw("id, is_direct, created_at, chat_members(user_id)"))
+            .decodeList<ChatRowJson>()
+            .map { c -> ChatRow(c.id, c.isDirect, c.createdAt, c.members.map { it.userId }) }
+
+    // ---- Joint events ------------------------------------------------------------------------
+
+    override suspend fun createJointEvent(familyId: String, title: String): String =
+        client.postgrest.rpc(
+            "create_joint_event",
+            buildJsonObject {
+                put("fid", familyId)
+                put("event_title", title)
+            },
+        ).decodeAs<String>()
+
+    override suspend fun createJointEventLink(eventId: String): String =
+        client.postgrest.rpc("create_joint_event_link", buildJsonObject { put("eid", eventId) }).decodeAs<String>()
+
+    override suspend fun acceptJointEventLink(code: String, familyId: String): String =
+        client.postgrest.rpc(
+            "accept_joint_event_link",
+            buildJsonObject {
+                put("link_code", code)
+                put("fid", familyId)
+            },
+        ).decodeAs<String>()
+
+    override suspend fun joinJointEvent(eventId: String) {
+        client.postgrest.rpc("join_joint_event", buildJsonObject { put("eid", eventId) })
+    }
+
+    override suspend fun leaveJointEvent(eventId: String) {
+        client.postgrest.rpc("leave_joint_event", buildJsonObject { put("eid", eventId) })
+    }
+
+    override suspend fun removeJointEventMember(eventId: String, userId: String) {
+        client.postgrest.rpc(
+            "remove_joint_event_member",
+            buildJsonObject {
+                put("eid", eventId)
+                put("member", userId)
+            },
+        )
+    }
+
+    override suspend fun archiveJointEvent(eventId: String) {
+        client.postgrest.rpc("archive_joint_event", buildJsonObject { put("eid", eventId) })
+    }
+
+    override suspend fun jointEvents(): List<JointEventRow> =
+        client.from("joint_events").select(
+            Columns.raw("id, title, status, created_by_family, created_at, joint_event_families(family_id), joint_event_members(user_id)"),
+        ) {
+            order("created_at", Order.DESCENDING)
+        }.decodeList<JointEventJson>().map { e ->
+            JointEventRow(
+                id = e.id,
+                title = e.title,
+                status = e.status,
+                createdByFamily = e.createdByFamily,
+                createdAt = e.createdAt,
+                families = e.families.map { it.familyId },
+                members = e.members.map { it.userId },
+            )
+        }
+
+    // ---- Good-terms tracker -------------------------------------------------------------------
+
+    override suspend fun termsTrackerEnabled(familyId: String): Boolean =
+        client.from("family_settings").select(Columns.raw("terms_tracker_enabled")) {
+            filter { eq("family_id", familyId) }
+        }.decodeSingleOrNull<SettingsJson>()?.enabled == true
+
+    override suspend fun setTermsTracker(familyId: String, enabled: Boolean) {
+        client.postgrest.rpc(
+            "set_terms_tracker",
+            buildJsonObject {
+                put("fid", familyId)
+                put("enabled", enabled)
+            },
+        )
+    }
+
+    override suspend fun termsEntries(familyId: String): List<TermsEntryRow> =
+        client.from("terms_entries").select(Columns.raw(TERMS_COLUMNS)) {
+            filter { eq("family_id", familyId) }
+        }.decodeList<TermsJson>().map { it.toRow() }
+
+    override suspend fun termsEntriesInGroup(groupId: String): List<TermsEntryRow> =
+        client.from("terms_entries").select(Columns.raw(TERMS_COLUMNS)) {
+            filter { eq("group_id", groupId) }
+        }.decodeList<TermsJson>().map { it.toRow() }
+
+    override suspend fun insertTermsEntry(id: String, familyId: String, audience: String, groupId: String?, ciphertext: ByteArray) {
+        client.from("terms_entries").insert(
+            buildJsonObject {
+                put("id", id)
+                put("author_id", currentUserId())
+                put("family_id", familyId)
+                put("audience", audience)
+                put("group_id", groupId)
+                put("ciphertext", Bytea.encode(ciphertext))
+            },
+        )
+    }
+
+    override suspend fun updateTermsEntry(id: String, audience: String, groupId: String?, ciphertext: ByteArray) {
+        client.from("terms_entries").update(
+            buildJsonObject {
+                put("audience", audience)
+                put("group_id", groupId)
+                put("ciphertext", Bytea.encode(ciphertext))
+            },
+        ) { filter { eq("id", id) } }
+    }
+
+    override suspend fun deleteTermsEntry(id: String) {
+        client.from("terms_entries").delete { filter { eq("id", id) } }
+    }
+
+    override suspend fun createPairGroup(familyId: String, otherUser: String): String =
+        client.postgrest.rpc(
+            "create_pair_group",
+            buildJsonObject {
+                put("fid", familyId)
+                put("other", otherUser)
+            },
+        ).decodeAs<String>()
+
+    override suspend fun createCircleGroup(familyId: String): String =
+        client.postgrest.rpc("create_circle_group", buildJsonObject { put("fid", familyId) }).decodeAs<String>()
+
+    override suspend fun setCircleMembers(groupId: String, userIds: List<String>) {
+        client.postgrest.rpc(
+            "set_circle_members",
+            buildJsonObject {
+                put("p_group", groupId)
+                put("user_ids", JsonArray(userIds.map { JsonPrimitive(it) }))
+            },
+        )
+    }
+
     private inline fun <T> mapConflicts(block: () -> T): T = try {
         block()
     } catch (e: PostgrestRestException) {
@@ -262,6 +438,7 @@ class SupabaseE2eeServer(private val client: SupabaseClient) : E2eeServer {
 
     companion object {
         const val MEDIA_BUCKET = "encrypted-media"
+        private const val TERMS_COLUMNS = "id, author_id, family_id, audience, group_id, ciphertext, updated_at"
     }
 }
 
@@ -319,7 +496,53 @@ private data class GroupJson(
     val kind: String,
     val epoch: Long,
     @SerialName("family_id") val familyId: String? = null,
+    @SerialName("chat_id") val chatId: String? = null,
+    @SerialName("joint_event_id") val jointEventId: String? = null,
+    @SerialName("owner_user_id") val ownerUserId: String? = null,
+) {
+    fun toRow() = GroupRow(id, kind, epoch, familyId, chatId, jointEventId, ownerUserId)
+}
+
+@Serializable
+private data class ChatCreatedJson(@SerialName("chat_id") val chatId: String, @SerialName("group_id") val groupId: String)
+
+@Serializable
+private data class ChatRowJson(
+    val id: String,
+    @SerialName("is_direct") val isDirect: Boolean = false,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("chat_members") val members: List<UserIdJson> = emptyList(),
 )
+
+@Serializable
+private data class FamilyIdJson(@SerialName("family_id") val familyId: String)
+
+@Serializable
+private data class JointEventJson(
+    val id: String,
+    val title: String,
+    val status: String,
+    @SerialName("created_by_family") val createdByFamily: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("joint_event_families") val families: List<FamilyIdJson> = emptyList(),
+    @SerialName("joint_event_members") val members: List<UserIdJson> = emptyList(),
+)
+
+@Serializable
+private data class SettingsJson(@SerialName("terms_tracker_enabled") val enabled: Boolean = false)
+
+@Serializable
+private data class TermsJson(
+    val id: String,
+    @SerialName("author_id") val authorId: String,
+    @SerialName("family_id") val familyId: String,
+    val audience: String,
+    @SerialName("group_id") val groupId: String? = null,
+    val ciphertext: String,
+    @SerialName("updated_at") val updatedAt: String? = null,
+) {
+    fun toRow() = TermsEntryRow(id, authorId, familyId, audience, groupId, Bytea.decode(ciphertext), updatedAt)
+}
 
 @Serializable
 private data class UserIdJson(@SerialName("user_id") val userId: String)

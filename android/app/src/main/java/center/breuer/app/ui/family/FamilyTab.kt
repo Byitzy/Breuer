@@ -41,6 +41,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -69,6 +70,7 @@ import center.breuer.app.data.Invite
 import center.breuer.app.data.Member
 import center.breuer.app.data.Repository
 import center.breuer.app.data.Role
+import center.breuer.app.e2ee.E2eeManager
 import center.breuer.app.ui.ButtonProgress
 import center.breuer.app.ui.ConfirmDialog
 import center.breuer.app.ui.ErrorText
@@ -91,10 +93,13 @@ data class FamilyUiState(
     val creatingInvite: Boolean = false,
     val invite: Invite? = null,
     val savingName: Boolean = false,
+    /** The family's good-terms tracker setting; null until loaded. */
+    val trackerEnabled: Boolean? = null,
+    val savingTracker: Boolean = false,
     @StringRes val errorRes: Int? = null,
 )
 
-class FamilyViewModel(private val repo: Repository, val ctx: FamilyContext) : ViewModel() {
+class FamilyViewModel(private val repo: Repository, private val manager: E2eeManager, val ctx: FamilyContext) : ViewModel() {
     private val _state = MutableStateFlow(FamilyUiState())
     val state = _state.asStateFlow()
 
@@ -107,6 +112,20 @@ class FamilyViewModel(private val repo: Repository, val ctx: FamilyContext) : Vi
             runCatching { repo.members(ctx.familyId) }
                 .onSuccess { members -> _state.update { it.copy(members = members, loading = false) } }
                 .onFailure { e -> _state.update { it.copy(loading = false, errorRes = e.toMessageRes()) } }
+        }
+        viewModelScope.launch {
+            runCatching { manager.termsEnabled(ctx.familyId) }
+                .onSuccess { on -> _state.update { it.copy(trackerEnabled = on) } }
+        }
+    }
+
+    /** Admins: turns the good-terms tracker on or off for the family. */
+    fun setTracker(enabled: Boolean) {
+        _state.update { it.copy(savingTracker = true, errorRes = null) }
+        viewModelScope.launch {
+            runCatching { manager.setTermsEnabled(ctx.familyId, enabled) }
+                .onSuccess { _state.update { it.copy(trackerEnabled = enabled, savingTracker = false) } }
+                .onFailure { e -> _state.update { it.copy(savingTracker = false, errorRes = e.toMessageRes()) } }
         }
     }
 
@@ -149,8 +168,10 @@ fun FamilyTab(
     onSignOut: () -> Unit,
     onLeave: (String, (Int?) -> Unit) -> Unit,
     onOpenDevices: () -> Unit,
+    onOpenTerms: () -> Unit,
 ) {
-    val vm = keyedViewModel("family-${ctx.familyId}-${ctx.userId}-${ctx.role}") { FamilyViewModel(container.repository, ctx) }
+    val manager = container.e2ee(ctx.userId)
+    val vm = keyedViewModel("family-${ctx.familyId}-${ctx.userId}-${ctx.role}") { FamilyViewModel(container.repository, manager, ctx) }
     val state by vm.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val errorText = state.errorRes?.let { stringResource(it) }
@@ -207,6 +228,18 @@ fun FamilyTab(
                 }
                 items(state.members, key = { it.userId }) { member ->
                     MemberRow(member, isMe = member.userId == ctx.userId)
+                }
+                if (state.trackerEnabled == true || ctx.isAdmin) {
+                    item(key = "terms") {
+                        SectionTitle(R.string.terms_title)
+                        TermsCard(
+                            enabled = state.trackerEnabled == true,
+                            isAdmin = ctx.isAdmin,
+                            saving = state.savingTracker,
+                            onToggle = vm::setTracker,
+                            onOpen = onOpenTerms,
+                        )
+                    }
                 }
                 item(key = "me") {
                     SectionTitle(R.string.family_about_me)
@@ -318,6 +351,29 @@ fun FamilyTab(
             onConfirm = onSignOut,
             onDismiss = { confirmSignOut = false },
         )
+    }
+}
+
+@Composable
+private fun TermsCard(enabled: Boolean, isAdmin: Boolean, saving: Boolean, onToggle: (Boolean) -> Unit, onOpen: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.terms_family_hint), style = MaterialTheme.typography.bodyMedium)
+            if (isAdmin) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.terms_switch), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Switch(checked = enabled, onCheckedChange = onToggle, enabled = !saving)
+                }
+            }
+            if (enabled) {
+                OutlinedButton(onClick = onOpen, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    Text(stringResource(R.string.terms_open))
+                }
+            }
+        }
     }
 }
 

@@ -95,6 +95,72 @@ interface E2eeServer {
 
     /** Deletes what the caller may delete (its own uploads); never throws. */
     suspend fun deleteMedia(paths: List<String>)
+
+    // ---- All groups of the caller ----------------------------------------------------
+
+    /** Every `mls_groups` row the caller is in (any kind). */
+    suspend fun groups(): List<GroupRow>
+
+    // ---- Chats (section 7) -----------------------------------------------------------
+
+    /** `create_chat`; a direct chat is unique per pair (the existing one is returned). */
+    suspend fun createChat(memberIds: List<String>, isDirect: Boolean): ChatCreated
+
+    suspend fun addChatMember(chatId: String, userId: String)
+
+    suspend fun leaveChat(chatId: String)
+
+    /** The caller's chats with their members. */
+    suspend fun chats(): List<ChatRow>
+
+    // ---- Joint events (section 8) ----------------------------------------------------
+
+    /** `create_joint_event`; returns the event id. */
+    suspend fun createJointEvent(familyId: String, title: String): String
+
+    /** `create_joint_event_link`; returns the 8-character code. */
+    suspend fun createJointEventLink(eventId: String): String
+
+    /** `accept_joint_event_link`; returns the event id. */
+    suspend fun acceptJointEventLink(code: String, familyId: String): String
+
+    suspend fun joinJointEvent(eventId: String)
+
+    suspend fun leaveJointEvent(eventId: String)
+
+    suspend fun removeJointEventMember(eventId: String, userId: String)
+
+    suspend fun archiveJointEvent(eventId: String)
+
+    /** Events the caller can see (a member, or a member of a linked family). */
+    suspend fun jointEvents(): List<JointEventRow>
+
+    // ---- Good-terms tracker (section 9) -------------------------------------------------
+
+    /** `family_settings.terms_tracker_enabled` (false when there is no row). */
+    suspend fun termsTrackerEnabled(familyId: String): Boolean
+
+    suspend fun setTermsTracker(familyId: String, enabled: Boolean)
+
+    /** `terms_entries` of [familyId] the caller may read. */
+    suspend fun termsEntries(familyId: String): List<TermsEntryRow>
+
+    /** `terms_entries` in [groupId] the caller may read. */
+    suspend fun termsEntriesInGroup(groupId: String): List<TermsEntryRow>
+
+    suspend fun insertTermsEntry(id: String, familyId: String, audience: String, groupId: String?, ciphertext: ByteArray)
+
+    suspend fun updateTermsEntry(id: String, audience: String, groupId: String?, ciphertext: ByteArray)
+
+    suspend fun deleteTermsEntry(id: String)
+
+    /** `create_pair_group`; returns the group id. */
+    suspend fun createPairGroup(familyId: String, otherUser: String): String
+
+    /** `create_circle_group`; returns the group id. */
+    suspend fun createCircleGroup(familyId: String): String
+
+    suspend fun setCircleMembers(groupId: String, userIds: List<String>)
 }
 
 data class DeviceRow(
@@ -113,7 +179,15 @@ data class BackupRow(val version: Long, val blob: ByteArray)
 
 data class KeyPackageStock(val oneTime: Int, val hasLastResort: Boolean)
 
-data class GroupRow(val id: String, val kind: String, val epoch: Long, val familyId: String?)
+data class GroupRow(
+    val id: String,
+    val kind: String,
+    val epoch: Long,
+    val familyId: String?,
+    val chatId: String? = null,
+    val jointEventId: String? = null,
+    val ownerUserId: String? = null,
+)
 
 data class PostedMessage(val id: Long, val epoch: Long)
 

@@ -20,6 +20,8 @@ import center.breuer.crypto.verifyDeviceList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import java.nio.ByteBuffer
 import java.time.Instant
 import java.util.Base64
@@ -82,6 +84,17 @@ class LinkSession internal constructor(
     val code: String? get() = result?.code
 }
 
+/** What a reconciliation run did. */
+data class ReconcileResult(
+    /** False on `epoch_conflict` (caught up; try again later). */
+    val ok: Boolean,
+    val addedDevices: Int = 0,
+    val removedDevices: Int = 0,
+)
+
+/** A sealed good-terms entry: the ciphertext for `terms_entries` and its key (base64; secret). */
+class SealedTermsEntry(val ciphertext: ByteArray, val key: String)
+
 /** Existing device's side: the code to compare after scanning. */
 data class LinkApprovalInfo(val requestId: String, val code: String)
 
@@ -103,6 +116,7 @@ class E2eeEngine(
     private val server: E2eeServer,
     private val store: DeviceStore,
     private val feed: FeedStore,
+    private val chats: ChatStore = MemoryChatStore(),
     private val platform: String = "android",
     private val deviceLabel: String? = null,
     private val now: () -> Instant = Instant::now,
@@ -363,6 +377,27 @@ class E2eeEngine(
     /** Family groups the caller belongs to (from the server). */
     suspend fun familyGroups(): List<GroupRow> = server.familyGroups()
 
+    /** Every group the caller belongs to (from the server); remembers their kinds. */
+    suspend fun groups(): List<GroupRow> {
+        val rows = server.groups()
+        op {
+            val known = rows.associate { it.id to it.kind }
+            if (known.any { (id, kind) -> meta.groupKinds[id] != kind }) {
+                meta = meta.copy(groupKinds = meta.groupKinds + known)
+                if (device != null) saveLocked()
+            }
+        }
+        return rows
+    }
+
+    /** The group's kind, asking the server the first time. */
+    private suspend fun kindLocked(groupId: String): String? {
+        meta.groupKinds[groupId]?.let { return it }
+        val kind = server.group(groupId)?.kind ?: return null
+        meta = meta.copy(groupKinds = meta.groupKinds + (groupId to kind))
+        return kind
+    }
+
     /**
      * Section 2: if this device has no local group for [groupId] and the
      * server's epoch is 0, found it; on `epoch_conflict` drop it and wait for
@@ -374,6 +409,7 @@ class E2eeEngine(
         processWelcomesLocked()
         if (!hasGroup(d, groupId)) {
             val row = server.group(groupId) ?: return@op GroupStatus.WaitingForWelcome
+            meta = meta.copy(groupKinds = meta.groupKinds + (groupId to row.kind))
             if (row.epoch == 0L) foundLocked(groupId)
         }
         groupStatus(groupId)
@@ -448,6 +484,7 @@ class E2eeEngine(
     private suspend fun catchUpLocked(groupId: String): Int {
         val d = dev()
         var added = 0
+        if (hasGroup(d, groupId)) kindLocked(groupId)
         while (hasGroup(d, groupId)) {
             val after = meta.lastSeen[groupId] ?: 0L
             val minEpoch = meta.minEpoch[groupId] ?: 0L
@@ -477,15 +514,8 @@ class E2eeEngine(
             return false
         }
         when (result) {
-            is ProcessedMessage.Application -> {
-                val payload = runCatching {
-                    E2eeJson.decodeFromString(PostPayload.serializer(), String(result.plaintext, Charsets.UTF_8))
-                }.getOrNull() ?: return false
-                if (!payload.isValidFor(groupId)) return false
-                feed.upsert(StoredPost(groupId, m.id, result.sender.userId, result.sender.deviceId, payload))
-                meta = meta.copy(backupDirty = true)
-                return true
-            }
+            is ProcessedMessage.Application ->
+                return storeApplicationLocked(groupId, m.id, result.sender.userId, result.sender.deviceId, result.plaintext)
             is ProcessedMessage.CommitApplied -> {
                 if (result.selfRemoved) {
                     d.deleteGroup(gid)
@@ -501,9 +531,60 @@ class E2eeEngine(
                 if (result.added.isNotEmpty() || groupId in meta.blockedGroups) {
                     checkMembersLocked(groupId, d.groupMembers(gid))
                 }
+                // Section 9, audience changes: new devices get my entries' current keys;
+                // after a removal my entries there get new keys.
+                if (result.added.isNotEmpty()) meta = meta.copy(termsKeyResend = meta.termsKeyResend + groupId)
+                if (result.removed.isNotEmpty()) meta = meta.copy(termsRekey = meta.termsRekey + groupId)
                 return false
             }
             else -> return false // OwnMessage, StaleCommit
+        }
+    }
+
+    /**
+     * Stores a decrypted application message by its type, if the group's kind
+     * carries that type and it is well formed. Returns true for a new feed
+     * post or chat message.
+     */
+    private suspend fun storeApplicationLocked(groupId: String, messageId: Long, senderUser: String, senderDevice: String, plaintext: ByteArray): Boolean {
+        val text = String(plaintext, Charsets.UTF_8)
+        val envelope = runCatching { E2eeJson.decodeFromString(PayloadEnvelope.serializer(), text) }.getOrNull() ?: return false
+        if (envelope.v != 1) return false
+        val kind = kindLocked(groupId)
+        when (envelope.type) {
+            "post" -> {
+                if (!GroupKind.carriesPosts(kind)) return false
+                val payload = runCatching { E2eeJson.decodeFromString(PostPayload.serializer(), text) }.getOrNull() ?: return false
+                if (!payload.isValidFor(groupId)) return false
+                feed.upsert(StoredPost(groupId, messageId, senderUser, senderDevice, payload))
+                meta = meta.copy(backupDirty = true)
+                return true
+            }
+            "chat" -> {
+                if (!GroupKind.carriesChat(kind)) return false
+                val payload = runCatching { E2eeJson.decodeFromString(ChatPayload.serializer(), text) }.getOrNull() ?: return false
+                if (!payload.isValidFor(groupId)) return false
+                chats.upsertMessage(StoredChatMessage(groupId, messageId, senderUser, senderDevice, payload))
+                return true
+            }
+            "chat_title" -> {
+                if (kind != GroupKind.CHAT) return false
+                val payload = runCatching { E2eeJson.decodeFromString(ChatTitlePayload.serializer(), text) }.getOrNull() ?: return false
+                val title = payload.title.trim()
+                if (title.isEmpty() || title.length > MAX_CHAT_TITLE) return false
+                chats.setTitle(groupId, title, messageId)
+                return false
+            }
+            "terms_key" -> {
+                if (!GroupKind.carriesTermsKeys(kind)) return false
+                val payload = runCatching { E2eeJson.decodeFromString(TermsKeyPayload.serializer(), text) }.getOrNull() ?: return false
+                if (runCatching { java.util.UUID.fromString(payload.entryId) }.isFailure) return false
+                val keyOk = runCatching { attachmentKeyFromBytes(unb64(payload.key)) }.isSuccess
+                if (!keyOk) return false
+                rememberTermsKeyLocked(payload.entryId, TermsKeyRecord(payload.key, groupId, senderUser))
+                return false
+            }
+            else -> return false
         }
     }
 
@@ -529,13 +610,24 @@ class E2eeEngine(
      * again later). [expectedEpoch], if given, skips the run when the group
      * moved on meanwhile.
      */
-    suspend fun reconcile(groupId: String, expectedEpoch: Long? = null): Boolean = op {
+    suspend fun reconcile(groupId: String, expectedEpoch: Long? = null): Boolean = reconcileDetailed(groupId, expectedEpoch).ok
+
+    /**
+     * [reconcile] with what it changed. Web devices are never added to chat
+     * groups (and are removed if present). After adding devices to a group
+     * chat, this device sends the current title again so the new members
+     * know it.
+     */
+    suspend fun reconcileDetailed(groupId: String, expectedEpoch: Long? = null): ReconcileResult = op {
         val d = dev()
-        if (d.identityPublicKey() == null || !hasGroup(d, groupId)) return@op true
+        if (d.identityPublicKey() == null || !hasGroup(d, groupId)) return@op ReconcileResult(true)
         val gid = groupIdBytes(groupId)
-        if (expectedEpoch != null && d.groupEpoch(gid).toLong() != expectedEpoch) return@op true
+        if (expectedEpoch != null && d.groupEpoch(gid).toLong() != expectedEpoch) return@op ReconcileResult(true)
         catchUpLocked(groupId)
-        if (!hasGroup(d, groupId)) return@op true
+        if (!hasGroup(d, groupId)) return@op ReconcileResult(true)
+        val phonesOnly = GroupKind.isPhonesOnly(kindLocked(groupId))
+        var removedCount = 0
+        var addedCount = 0
 
         val wanted = server.groupMembers(groupId).toSet()
         val members = d.groupMembers(gid)
@@ -545,7 +637,7 @@ class E2eeEngine(
 
         fun trusted(userId: String, deviceId: String, key: ByteArray): Boolean {
             val row = rows[deviceId] ?: return false
-            return !row.revoked && row.userId == userId &&
+            return !row.revoked && row.userId == userId && !(phonesOnly && row.platform == "web") &&
                 lists[userId]?.let { authorizes(it, deviceId, key) } == true
         }
 
@@ -555,7 +647,9 @@ class E2eeEngine(
         }
         if (extra.isNotEmpty()) {
             val bundle = d.removeDevices(gid, extra.map { MemberId(it.userId, it.deviceId) })
-            if (!commitLocked(groupId, bundle.commit, bundle.epoch.toLong())) return@op false
+            if (!commitLocked(groupId, bundle.commit, bundle.epoch.toLong())) return@op ReconcileResult(false)
+            removedCount = extra.size
+            meta = meta.copy(termsRekey = meta.termsRekey + groupId)
             checkMembersLocked(groupId, d.groupMembers(gid))
             saveLocked()
         }
@@ -577,7 +671,11 @@ class E2eeEngine(
             }
             if (claimed.isNotEmpty()) {
                 val bundle = d.addDevices(gid, claimed.map { it.second })
-                if (!commitLocked(groupId, bundle.commit, bundle.epoch.toLong())) return@op false
+                if (!commitLocked(groupId, bundle.commit, bundle.epoch.toLong())) {
+                    return@op ReconcileResult(false, removedDevices = removedCount)
+                }
+                addedCount = claimed.size
+                meta = meta.copy(termsKeyResend = meta.termsKeyResend + groupId)
                 // The server could hand out a key package of a different device:
                 // check what was actually added.
                 checkMembersLocked(groupId, d.groupMembers(gid))
@@ -586,9 +684,16 @@ class E2eeEngine(
                 if (welcome != null) {
                     for ((deviceId, _) in claimed) server.sendWelcome(deviceId, groupId, welcome)
                 }
+                if (kindLocked(groupId) == GroupKind.CHAT && groupId !in meta.blockedGroups) {
+                    chats.title(groupId)?.let { title ->
+                        runCatching { sendApplicationLocked(groupId, encodeTitle(title)) }
+                            .onSuccess { posted -> chats.setTitle(groupId, title, posted.id) }
+                            .onFailure { if (it is CancellationException) throw it }
+                    }
+                }
             }
         }
-        true
+        ReconcileResult(true, addedDevices = addedCount, removedDevices = removedCount)
     }
 
     /** Posts a pending commit; merges on success, clears and catches up on `epoch_conflict`. */
@@ -638,25 +743,225 @@ class E2eeEngine(
             sentAt = now().toString(),
         )
         val plaintext = E2eeJson.encodeToString(PostPayload.serializer(), payload).toByteArray(Charsets.UTF_8)
-        val gid = groupIdBytes(groupId)
-        var posted: PostedMessage? = null
-        for (attempt in 0 until 3) {
-            val message = d.encryptMessage(gid, plaintext)
-            saveLocked()
-            try {
-                posted = server.postMessage(groupId, d.groupEpoch(gid).toLong(), "application", message, meta.deviceId)
-                break
-            } catch (e: EpochConflictException) {
-                catchUpLocked(groupId)
-                check(hasGroup(d, groupId) && groupId !in meta.blockedGroups) { "group changed" }
-            }
-        }
-        val result = posted ?: throw EpochConflictException()
+        val result = sendApplicationLocked(groupId, plaintext)
         val stored = StoredPost(groupId, result.id, userId, meta.deviceId, payload)
         feed.upsert(stored)
         meta = meta.copy(backupDirty = true)
         saveLocked()
         stored
+    }
+
+    /**
+     * Encrypts and posts one application message at the current epoch,
+     * catching up and retrying on `epoch_conflict` (up to 3 times).
+     */
+    private suspend fun sendApplicationLocked(groupId: String, plaintext: ByteArray): PostedMessage {
+        val d = dev()
+        check(groupId !in meta.blockedGroups) { "group blocked" }
+        check(hasGroup(d, groupId)) { "not in group" }
+        val gid = groupIdBytes(groupId)
+        for (attempt in 0 until 3) {
+            val message = d.encryptMessage(gid, plaintext)
+            saveLocked()
+            try {
+                return server.postMessage(groupId, d.groupEpoch(gid).toLong(), "application", message, meta.deviceId)
+            } catch (e: EpochConflictException) {
+                catchUpLocked(groupId)
+                check(hasGroup(d, groupId) && groupId !in meta.blockedGroups) { "group changed" }
+            }
+        }
+        throw EpochConflictException()
+    }
+
+    // ---------------------------------------------------------------------------
+    // Chats (section 7)
+    // ---------------------------------------------------------------------------
+
+    /** Encrypts and sends a chat message (photos are encrypted and uploaded first). */
+    suspend fun sendChatMessage(groupId: String, body: String, photos: List<PhotoInput>, replyTo: String?): StoredChatMessage = op {
+        val d = dev()
+        check(groupId !in meta.blockedGroups) { "group blocked" }
+        check(hasGroup(d, groupId)) { "not in group" }
+        check(GroupKind.carriesChat(kindLocked(groupId))) { "not a chat" }
+        val attachments = mutableListOf<AttachmentPayload>()
+        for (p in photos) {
+            attachments += uploadAttachment(groupId, p.full, p.width, p.height, role = null)
+            attachments += uploadAttachment(groupId, p.thumb, p.thumbWidth, p.thumbHeight, role = "thumb")
+        }
+        val payload = ChatPayload(
+            id = UUID.randomUUID().toString(),
+            body = body,
+            attachments = attachments,
+            replyTo = replyTo,
+            sentAt = now().toString(),
+        )
+        val plaintext = ChatJson.encodeToString(ChatPayload.serializer(), payload).toByteArray(Charsets.UTF_8)
+        val result = sendApplicationLocked(groupId, plaintext)
+        val stored = StoredChatMessage(groupId, result.id, userId, meta.deviceId, payload)
+        chats.upsertMessage(stored)
+        saveLocked()
+        stored
+    }
+
+    /** Names a group chat (an encrypted `chat_title` message; the server never sees it). */
+    suspend fun sendChatTitle(groupId: String, title: String) = op {
+        val clean = title.trim().take(MAX_CHAT_TITLE)
+        require(clean.isNotEmpty())
+        check(kindLocked(groupId) == GroupKind.CHAT) { "not a group chat" }
+        val posted = sendApplicationLocked(groupId, encodeTitle(clean))
+        chats.setTitle(groupId, clean, posted.id)
+        saveLocked()
+    }
+
+    private fun encodeTitle(title: String) =
+        E2eeJson.encodeToString(ChatTitlePayload.serializer(), ChatTitlePayload(title = title)).toByteArray(Charsets.UTF_8)
+
+    /** After leaving a chat: drops the local MLS group and its bookkeeping (the server no longer shows it). */
+    suspend fun forgetGroup(groupId: String) = op {
+        val d = dev()
+        if (hasGroup(d, groupId)) d.deleteGroup(groupIdBytes(groupId))
+        meta = meta.copy(
+            lastSeen = meta.lastSeen - groupId,
+            minEpoch = meta.minEpoch - groupId,
+            blockedGroups = meta.blockedGroups - groupId,
+            termsKeyResend = meta.termsKeyResend - groupId,
+        )
+        chats.forget(groupId)
+        saveLocked()
+    }
+
+    // ---------------------------------------------------------------------------
+    // Good-terms tracker (section 9)
+    // ---------------------------------------------------------------------------
+
+    /** Encrypts an entry with a fresh attachment key. */
+    fun sealTermsEntry(entry: TermsEntryPayload): SealedTermsEntry {
+        val plain = E2eeJson.encodeToString(TermsEntryPayload.serializer(), entry).toByteArray(Charsets.UTF_8)
+        val encrypted = encryptAttachment(plain)
+        return SealedTermsEntry(encrypted.ciphertext, b64(attachmentKeyToBytes(encrypted.key)))
+    }
+
+    /**
+     * Keeps the key of one of the person's own entries: "only me" keys live
+     * in the backup's `terms_keys`, so every device of the person reads them.
+     */
+    suspend fun rememberOwnTermsKey(entryId: String, key: String, groupId: String?) = op {
+        rememberTermsKeyLocked(entryId, TermsKeyRecord(key, groupId, userId))
+        saveLocked()
+    }
+
+    /** Sends an entry's key to its audience group (a `terms_key` message) and keeps it. */
+    suspend fun sendTermsKey(groupId: String, entryId: String, key: String) = op {
+        check(GroupKind.carriesTermsKeys(kindLocked(groupId))) { "not a tracker audience" }
+        val payload = TermsKeyPayload(entryId = entryId, key = key)
+        sendApplicationLocked(groupId, E2eeJson.encodeToString(TermsKeyPayload.serializer(), payload).toByteArray(Charsets.UTF_8))
+        rememberTermsKeyLocked(entryId, TermsKeyRecord(key, groupId, userId))
+        saveLocked()
+    }
+
+    /** A deleted entry: its keys go (also from the backup on the next upload). */
+    suspend fun forgetTermsKeys(entryId: String) = op {
+        meta = meta.copy(
+            termsKeys = meta.termsKeys - entryId,
+            pendingTermsKeyDeletions = meta.pendingTermsKeyDeletions + entryId,
+            backupDirty = true,
+        )
+        saveLocked()
+    }
+
+    /**
+     * Decrypts an entry with a key this device trusts for it: one from the
+     * person's own backup, or one its author sent in the entry's audience
+     * group. Returns null if no key opens it or the plaintext is not valid.
+     */
+    fun openTermsEntry(row: TermsEntryRow): TermsEntryPayload? {
+        val records = meta.termsKeys[row.id].orEmpty()
+        for (r in records.asReversed()) {
+            val trusted = (r.sender == null && r.groupId == null) ||
+                (r.sender == row.authorId && r.groupId == row.groupId) ||
+                (row.audience == TermsAudience.SELF && row.authorId == userId && r.sender == userId)
+            if (!trusted) continue
+            val plain = runCatching { decryptAttachment(row.ciphertext, attachmentKeyFromBytes(unb64(r.key))) }.getOrNull() ?: continue
+            val payload = runCatching {
+                E2eeJson.decodeFromString(TermsEntryPayload.serializer(), String(plain, Charsets.UTF_8))
+            }.getOrNull() ?: continue
+            if (payload.isValidFor(row.id)) return payload
+        }
+        return null
+    }
+
+    /**
+     * Section 9, audience changes, for this person's entries in each group:
+     * where devices were removed, re-encrypts each entry with a new key and
+     * sends it; where devices were added, sends the current key again; and
+     * once a day, if the group's devices changed since the last full send,
+     * sends all current keys again (for devices that missed one).
+     */
+    suspend fun resendTermsKeys() = op {
+        val d = dev()
+        if (d.identityPublicKey() == null) return@op
+        // Daily re-send where the membership changed.
+        val nowSec = now().epochSecond
+        for (bytes in d.groupIds()) {
+            val groupId = uuidFromBytes(bytes)
+            if (!GroupKind.carriesTermsKeys(meta.groupKinds[groupId])) continue
+            val members = membersFingerprint(groupId)
+            val last = meta.termsKeySentAt[groupId] ?: 0L
+            if (members != meta.termsKeyMembers[groupId] && nowSec - last >= DAY_SECONDS) {
+                meta = meta.copy(termsKeyResend = meta.termsKeyResend + groupId)
+            }
+        }
+        for (groupId in meta.termsRekey + meta.termsKeyResend) {
+            val rekey = groupId in meta.termsRekey
+            val usable = hasGroup(d, groupId) && groupId !in meta.blockedGroups && GroupKind.carriesTermsKeys(kindLocked(groupId))
+            if (usable) {
+                val mine = server.termsEntriesInGroup(groupId).filter { it.authorId == userId }
+                for (row in mine) {
+                    val current = currentOwnKeyLocked(row) ?: continue
+                    val key = if (rekey) {
+                        val plain = decryptAttachment(row.ciphertext, attachmentKeyFromBytes(unb64(current)))
+                        val encrypted = encryptAttachment(plain)
+                        val fresh = b64(attachmentKeyToBytes(encrypted.key))
+                        server.updateTermsEntry(row.id, row.audience, row.groupId, encrypted.ciphertext)
+                        rememberTermsKeyLocked(row.id, TermsKeyRecord(fresh, groupId, userId))
+                        saveLocked()
+                        fresh
+                    } else {
+                        current
+                    }
+                    val payload = TermsKeyPayload(entryId = row.id, key = key)
+                    sendApplicationLocked(groupId, E2eeJson.encodeToString(TermsKeyPayload.serializer(), payload).toByteArray(Charsets.UTF_8))
+                }
+            }
+            meta = meta.copy(
+                termsRekey = meta.termsRekey - groupId,
+                termsKeyResend = meta.termsKeyResend - groupId,
+                termsKeyMembers = if (usable) meta.termsKeyMembers + (groupId to membersFingerprint(groupId)) else meta.termsKeyMembers,
+                termsKeySentAt = if (usable) meta.termsKeySentAt + (groupId to nowSec) else meta.termsKeySentAt,
+            )
+            saveLocked()
+        }
+    }
+
+    /** The newest own key that opens [row]'s ciphertext. */
+    private fun currentOwnKeyLocked(row: TermsEntryRow): String? =
+        meta.termsKeys[row.id].orEmpty().asReversed().firstOrNull { r ->
+            runCatching { decryptAttachment(row.ciphertext, attachmentKeyFromBytes(unb64(r.key))) }.isSuccess
+        }?.key
+
+    private fun membersFingerprint(groupId: String): String {
+        val d = dev()
+        if (!hasGroup(d, groupId)) return ""
+        return d.groupMembers(groupIdBytes(groupId)).map { it.deviceId }.sorted().joinToString(",")
+    }
+
+    private fun rememberTermsKeyLocked(entryId: String, record: TermsKeyRecord) {
+        val old = meta.termsKeys[entryId].orEmpty().filterNot { it.key == record.key }
+        meta = meta.copy(
+            termsKeys = meta.termsKeys + (entryId to (old + record).takeLast(MAX_KEYS_PER_ENTRY)),
+            pendingTermsKeyDeletions = meta.pendingTermsKeyDeletions - entryId,
+            backupDirty = true,
+        )
     }
 
     private suspend fun uploadAttachment(groupId: String, jpeg: ByteArray, w: Int, h: Int, role: String?): AttachmentPayload {
@@ -726,9 +1031,8 @@ class E2eeEngine(
         if (d.identityPublicKey() == null || (!meta.backupDirty && !force)) return@op
         repeat(3) {
             val row = server.backup()
-            val old = row?.let {
-                runCatching { decodeHistory(openBackup(backupKey, it.blob).history) }.getOrNull()
-            } ?: BackupHistory()
+            val oldBytes = row?.let { runCatching { openBackup(backupKey, it.blob).history }.getOrNull() }
+            val old = oldBytes?.let { runCatching { decodeHistory(it) }.getOrNull() } ?: BackupHistory()
             val deleted = (old.deleted + meta.pendingDeletions).distinct().sorted()
             val deletedSet = deleted.toSet()
             val posts = sortedMapOf<Long, BackupPost>()
@@ -736,11 +1040,17 @@ class E2eeEngine(
             feed.all().forEach {
                 posts[it.messageId] = BackupPost(it.groupId, it.messageId, it.senderUser, it.senderDevice, it.payload)
             }
-            val merged = BackupHistory(posts = posts.filterKeys { it !in deletedSet }.values.toList(), deleted = deleted)
-            val blob = d.sealBackup(backupKey, encodeHistory(merged))
+            val keys = (old.termsKeys + meta.termsKeys.mapNotNull { (id, list) -> list.lastOrNull()?.let { id to it.key } })
+                .filterKeys { it !in meta.pendingTermsKeyDeletions }
+            val merged = BackupHistory(
+                posts = posts.filterKeys { it !in deletedSet }.values.toList(),
+                deleted = deleted,
+                termsKeys = keys,
+            )
+            val blob = d.sealBackup(backupKey, encodeHistoryKeeping(merged, oldBytes))
             try {
                 server.putBackup((row?.version ?: 0) + 1, blob)
-                meta = meta.copy(backupDirty = false, pendingDeletions = emptyList())
+                meta = meta.copy(backupDirty = false, pendingDeletions = emptyList(), pendingTermsKeyDeletions = emptyList())
                 saveLocked()
                 return@op
             } catch (e: VersionRollbackException) {
@@ -756,6 +1066,27 @@ class E2eeEngine(
             if (p.messageId in deleted) continue
             feed.upsert(StoredPost(p.groupId, p.messageId, p.senderUser, p.senderDevice, p.post))
         }
+        // Keys from the person's own backup were checked by the device that kept them.
+        for ((entryId, key) in h.termsKeys) {
+            if (meta.termsKeys[entryId].orEmpty().none { it.key == key }) {
+                meta = meta.copy(termsKeys = meta.termsKeys + (entryId to (meta.termsKeys[entryId].orEmpty() + TermsKeyRecord(key)).takeLast(MAX_KEYS_PER_ENTRY)))
+            }
+        }
+        saveLocked()
+    }
+
+    /**
+     * Encodes [h], keeping top-level keys of the previous history this app
+     * does not write (for example the iOS app's `chats`), so a merge here
+     * does not drop what another platform stored.
+     */
+    private fun encodeHistoryKeeping(h: BackupHistory, previous: ByteArray?): ByteArray {
+        val mine = E2eeJson.encodeToJsonElement(BackupHistory.serializer(), h).jsonObject
+        val before = previous?.takeIf { it.isNotEmpty() }?.let {
+            runCatching { E2eeJson.parseToJsonElement(String(it, Charsets.UTF_8)).jsonObject }.getOrNull()
+        } ?: return encodeHistory(h)
+        val merged = JsonObject(before.filterKeys { it !in mine.keys } + mine)
+        return E2eeJson.encodeToString(JsonObject.serializer(), merged).toByteArray(Charsets.UTF_8)
     }
 
     private fun encodeHistory(h: BackupHistory) = E2eeJson.encodeToString(BackupHistory.serializer(), h).toByteArray(Charsets.UTF_8)
@@ -877,6 +1208,8 @@ class E2eeEngine(
         const val KEY_PACKAGE_TARGET = 20
         const val KEY_PACKAGE_LOW_WATER = 10
         private const val PAGE = 100
+        private const val MAX_KEYS_PER_ENTRY = 4
+        private const val DAY_SECONDS = 86_400L
 
         /** A group's MLS id: the `mls_groups` UUID as 16 bytes. */
         fun groupIdBytes(groupId: String): ByteArray {

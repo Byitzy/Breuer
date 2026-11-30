@@ -43,6 +43,20 @@ data class EngineMeta(
     val backupDirty: Boolean = false,
     /** Posts deleted since the last backup upload (removed from the backup on the next upload). */
     val pendingDeletions: List<Long> = emptyList(),
+    /** Group id to its kind (`mls_groups.kind`), learned from the server. */
+    val groupKinds: Map<String, String> = emptyMap(),
+    /** Good-terms entry id to its known keys, newest last. Secret. */
+    val termsKeys: Map<String, List<TermsKeyRecord>> = emptyMap(),
+    /** Entries deleted since the last backup upload (their keys leave the backup). */
+    val pendingTermsKeyDeletions: List<String> = emptyList(),
+    /** Groups where devices were added since this device last re-sent its entries' keys there. */
+    val termsKeyResend: Set<String> = emptySet(),
+    /** Groups where devices were removed: this person's entries there get a new key (section 9). */
+    val termsRekey: Set<String> = emptySet(),
+    /** Group id to the member devices when this device last sent all its keys there (sorted, comma-separated). */
+    val termsKeyMembers: Map<String, String> = emptyMap(),
+    /** Group id to when (epoch seconds) this device last sent all its keys there. */
+    val termsKeySentAt: Map<String, Long> = emptyMap(),
 )
 
 /** AES-256-GCM for small files sealed with the device's state key. */

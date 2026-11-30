@@ -202,7 +202,7 @@ fun FeedTab(container: AppContainer, ctx: FamilyContext, onOpenSetup: () -> Unit
 }
 
 @Composable
-private fun StatusCard(icon: ImageVector, title: String, body: String, actionLabel: String, onAction: () -> Unit) {
+internal fun StatusCard(icon: ImageVector, title: String, body: String, actionLabel: String, onAction: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.Center,
@@ -216,7 +216,7 @@ private fun StatusCard(icon: ImageVector, title: String, body: String, actionLab
 }
 
 @Composable
-private fun InfoCard(icon: ImageVector, title: String, body: String, action: (@Composable () -> Unit)? = null) {
+internal fun InfoCard(icon: ImageVector, title: String, body: String, action: (@Composable () -> Unit)? = null) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         modifier = Modifier.fillMaxWidth(),
@@ -234,7 +234,7 @@ private fun InfoCard(icon: ImageVector, title: String, body: String, action: (@C
 }
 
 @Composable
-private fun Composer(
+internal fun Composer(
     text: String,
     hasImage: Boolean,
     imageModel: Any?,
@@ -242,6 +242,7 @@ private fun Composer(
     onTextChange: (String) -> Unit,
     onImagePicked: (android.net.Uri?) -> Unit,
     onSubmit: () -> Unit,
+    placeholder: String? = null,
 ) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onImagePicked(uri)
@@ -263,7 +264,7 @@ private fun Composer(
             OutlinedTextField(
                 value = text,
                 onValueChange = onTextChange,
-                placeholder = { Text(stringResource(R.string.feed_composer_placeholder)) },
+                placeholder = { Text(placeholder ?: stringResource(R.string.feed_composer_placeholder)) },
                 enabled = !posting,
                 minLines = 2,
                 maxLines = 8,
@@ -320,7 +321,7 @@ private fun Composer(
 }
 
 @Composable
-private fun PostCard(
+internal fun PostCard(
     post: StoredPost,
     manager: E2eeManager,
     authorName: String,
@@ -367,7 +368,7 @@ private fun PostCard(
 
 /** Downloads, decrypts and shows one attachment. */
 @Composable
-private fun EncryptedImage(
+internal fun EncryptedImage(
     manager: E2eeManager,
     attachment: AttachmentPayload,
     aspect: Float,
@@ -398,7 +399,7 @@ private fun EncryptedImage(
 }
 
 @Composable
-private fun PhotoDialog(manager: E2eeManager, attachment: AttachmentPayload, onDismiss: () -> Unit) {
+internal fun PhotoDialog(manager: E2eeManager, attachment: AttachmentPayload, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
             EncryptedImage(

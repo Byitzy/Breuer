@@ -18,7 +18,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
@@ -29,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.io.File
@@ -42,6 +46,9 @@ enum class DeviceStatus { LOADING, NEEDS_FIRST_DEVICE, NEEDS_APPROVAL, TRUSTED, 
 /** A family's encrypted feed group on this device. */
 data class FamilyGroupState(val groupId: String, val status: GroupStatus)
 
+/** Any group of the person (family, chat, event feed or chat, circle, pair) and its state on this device. */
+data class GroupInfo(val row: GroupRow, val status: GroupStatus)
+
 /**
  * The encryption service for the signed-in person: device setup, the sync
  * loop (realtime plus catch-up), membership reconciliation, the encrypted
@@ -54,15 +61,21 @@ class E2eeManager(
     val userId: String,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val server = SupabaseE2eeServer(client)
+    /** The server API (tables and RPCs); for screens that call it directly. */
+    val server: E2eeServer = SupabaseE2eeServer(client)
     private val database = FeedDatabase.open(context, userId)
+    private val chatDatabase = ChatDatabase.open(context, userId)
+    private val chatStore = RoomChatStore(chatDatabase.chats())
     private val engine = E2eeEngine(
         server = server,
         store = AndroidDeviceStore(context, userId),
         feed = RoomFeedStore(database.posts()),
+        chats = chatStore,
         platform = "android",
         deviceLabel = deviceLabel(),
     )
+    private val chatService = ChatService(engine, server)
+    private val termsService = TermsService(engine, server)
 
     private val _status = MutableStateFlow(DeviceStatus.LOADING)
     val status: StateFlow<DeviceStatus> = _status.asStateFlow()
@@ -71,11 +84,21 @@ class E2eeManager(
     private val _groups = MutableStateFlow<Map<String, FamilyGroupState>>(emptyMap())
     val groups: StateFlow<Map<String, FamilyGroupState>> = _groups.asStateFlow()
 
+    /** Group id to every group of the person, with its state on this device. */
+    private val _allGroups = MutableStateFlow<Map<String, GroupInfo>>(emptyMap())
+    val allGroups: StateFlow<Map<String, GroupInfo>> = _allGroups.asStateFlow()
+
+    /** Ticks when the person's groups change (a chat or event added or left), so lists reload. */
+    private val _changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val changes: SharedFlow<Unit> = _changes.asSharedFlow()
+
     private var syncJob: Job? = null
     private val channels = mutableListOf<RealtimeChannel>()
     private val lastReconcile = HashMap<String, Long>()
     private val reconcileLock = Mutex()
     private val subscribeLock = Mutex()
+    private val refreshLock = Mutex()
+    @Volatile private var subscribed = false
     private val mediaDir = File(context.cacheDir, "e2ee-media/$userId")
 
     val thisDeviceId: String get() = engine.deviceId
@@ -109,6 +132,7 @@ class E2eeManager(
             }
             runCatching { engine.close() }
             database.close()
+            chatDatabase.close()
         }
     }
 
@@ -165,10 +189,11 @@ class E2eeManager(
     private suspend fun syncLoop() {
         runCatching { engine.topUpKeyPackages() }.onFailure(::rethrowCancel)
         refreshGroups()
-        subscribe()
+        if (!subscribed) subscribe()
         while (scope.isActive) {
-            for (state in _groups.value.values) syncGroup(state.groupId)
+            for (id in _allGroups.value.keys) syncGroup(id)
             reconcileAll(force = false)
+            runCatching { engine.resendTermsKeys() }.onFailure(::rethrowCancel)
             runCatching { engine.topUpKeyPackages() }.onFailure(::rethrowCancel)
             runCatching { engine.updateBackup() }.onFailure(::rethrowCancel)
             delay(SYNC_INTERVAL_MS)
@@ -176,23 +201,31 @@ class E2eeManager(
         }
     }
 
-    /** Loads the person's family groups and founds or joins them (section 2). */
-    private suspend fun refreshGroups() {
-        val rows = runCatching { engine.familyGroups() }.onFailure(::rethrowCancel).getOrNull() ?: return
-        val known = _groups.value
+    /** Loads all the person's groups and founds or joins them (section 2). */
+    private suspend fun refreshGroups(): Unit = refreshLock.withLock {
+        val rows = runCatching { engine.groups() }.onFailure(::rethrowCancel).getOrNull() ?: return@withLock
+        val before = _allGroups.value.keys
+        val infos = LinkedHashMap<String, GroupInfo>()
         for (row in rows) {
-            val familyId = row.familyId ?: continue
             val status = runCatching { engine.ensureGroup(row.id) }.onFailure(::rethrowCancel)
                 .getOrDefault(engine.groupStatus(row.id))
-            _groups.update { it + (familyId to FamilyGroupState(row.id, status)) }
+            infos[row.id] = GroupInfo(row, status)
         }
-        if (rows.any { r -> known.values.none { it.groupId == r.id } }) subscribe()
+        _allGroups.value = infos
+        _groups.value = rows.filter { it.kind == GroupKind.FAMILY && it.familyId != null }
+            .associate { it.familyId!! to FamilyGroupState(it.id, infos.getValue(it.id).status) }
+        if (infos.keys != before) {
+            _changes.tryEmit(Unit)
+            if (!subscribed) subscribe()
+        }
     }
 
     private fun publishStatus(groupId: String) {
+        val status = engine.groupStatus(groupId)
         _groups.update { map ->
-            map.mapValues { (_, v) -> if (v.groupId == groupId) v.copy(status = engine.groupStatus(groupId)) else v }
+            map.mapValues { (_, v) -> if (v.groupId == groupId) v.copy(status = status) else v }
         }
+        _allGroups.update { map -> map[groupId]?.let { map + (groupId to it.copy(status = status)) } ?: map }
     }
 
     /** Catches up one group and drops posts deleted elsewhere. */
@@ -207,8 +240,7 @@ class E2eeManager(
 
     /** Section 3: at most once a minute per group, after a random 0 to 20 s wait. */
     private suspend fun reconcileAll(force: Boolean) {
-        for (state in _groups.value.values) {
-            val gid = state.groupId
+        for (gid in _allGroups.value.keys) {
             val now = System.currentTimeMillis()
             val last = reconcileLock.withLock { lastReconcile[gid] ?: 0L }
             if (!force && now - last < RECONCILE_INTERVAL_MS) continue
@@ -220,52 +252,63 @@ class E2eeManager(
         }
     }
 
-    /** Realtime: new messages per group, welcomes for this device, deletions. */
-    private suspend fun subscribe() = subscribeLock.withLock {
+    /**
+     * Realtime: new messages in any of the person's groups (row-level
+     * security limits what arrives), deletions, welcomes for this device and
+     * group membership changes (someone joined or left a family, chat, event
+     * or circle).
+     */
+    private suspend fun subscribe(): Unit = subscribeLock.withLock {
         channels.forEach { ch -> runCatching { client.realtime.removeChannel(ch) } }
         channels.clear()
         runCatching {
-            for (state in _groups.value.values) {
-                val gid = state.groupId
-                val ch = client.channel("mls-$gid-${Random.nextInt()}")
-                val inserts = ch.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
-                    table = "mls_messages"
-                    filter("group_id", FilterOperator.EQ, gid)
-                }
-                scope.launch {
-                    inserts.catch { }.collect {
-                        syncGroup(gid)
-                        reconcileSoon()
-                    }
-                }
-                ch.subscribe()
-                channels += ch
-            }
-            val welcomes = client.channel("welcomes-${engine.deviceId}-${Random.nextInt()}")
-            val welcomeFlow = welcomes.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
+            val ch = client.channel("e2ee-${engine.deviceId}-${Random.nextInt()}")
+            val inserts = ch.postgresChangeFlow<PostgresAction.Insert>(schema = "public") { table = "mls_messages" }
+            val deletes = ch.postgresChangeFlow<PostgresAction.Delete>(schema = "public") { table = "mls_messages" }
+            val welcomeFlow = ch.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
                 table = "mls_welcomes"
                 filter("recipient_device", FilterOperator.EQ, engine.deviceId)
             }
-            val deletes = welcomes.postgresChangeFlow<PostgresAction.Delete>(schema = "public") {
-                table = "mls_messages"
-            }
+            val membership = ch.postgresChangeFlow<PostgresAction>(schema = "public") { table = "group_members" }
             scope.launch {
-                welcomeFlow.catch { }.collect {
-                    runCatching { engine.processWelcomes() }.onFailure(::rethrowCancel)
-                    refreshGroups()
-                    for (s in _groups.value.values) syncGroup(s.groupId)
+                inserts.catch { }.collect { action ->
+                    val gid = action.record["group_id"]?.jsonPrimitive?.contentOrNull ?: return@collect
+                    if (gid in _allGroups.value) {
+                        syncGroup(gid)
+                        reconcileSoon()
+                    } else {
+                        refreshGroups()
+                    }
                 }
             }
             scope.launch {
                 deletes.catch { }.collect { action ->
                     val id = action.oldRecord["id"]?.jsonPrimitive?.longOrNull ?: return@collect
-                    for (s in _groups.value.values) {
-                        runCatching { engine.onMessageDeleted(s.groupId, id) }.onFailure(::rethrowCancel)
+                    for (gid in _allGroups.value.keys) {
+                        runCatching { engine.onMessageDeleted(gid, id) }.onFailure(::rethrowCancel)
                     }
                 }
             }
-            welcomes.subscribe()
-            channels += welcomes
+            scope.launch {
+                welcomeFlow.catch { }.collect {
+                    runCatching { engine.processWelcomes() }.onFailure(::rethrowCancel)
+                    refreshGroups()
+                    for (gid in _allGroups.value.keys) syncGroup(gid)
+                }
+            }
+            scope.launch {
+                membership.catch { }.collect {
+                    refreshGroups()
+                    _changes.tryEmit(Unit)
+                    // Section 3: reconcile after every change, after a random wait.
+                    delay(Random.nextLong(0, RECONCILE_JITTER_MS))
+                    reconcileAll(force = true)
+                    runCatching { engine.resendTermsKeys() }.onFailure(::rethrowCancel)
+                }
+            }
+            ch.subscribe()
+            channels += ch
+            subscribed = true
         }.onFailure(::rethrowCancel)
         // Without realtime the timer and pull-to-refresh still sync.
     }
@@ -336,6 +379,108 @@ class E2eeManager(
 
     /** When the post says it was sent (falls back to now for an unreadable time). */
     fun sentAt(post: StoredPost): Instant = runCatching { parseTimestamp(post.payload.sentAt) }.getOrElse { Instant.now() }
+
+    // ---------------------------------------------------------------------------
+    // Any group (event feeds, chats)
+    // ---------------------------------------------------------------------------
+
+    /** Reloads the person's groups now (after creating or joining a chat or event). */
+    suspend fun refreshAll() = withContext(Dispatchers.IO) { refreshGroups() }
+
+    /** Found or join one group, catch it up and reconcile it now. */
+    suspend fun openGroup(groupId: String): GroupStatus = withContext(Dispatchers.IO) {
+        if (groupId !in _allGroups.value) refreshGroups()
+        runCatching { engine.ensureGroup(groupId) }.onFailure(::rethrowCancel)
+        syncGroup(groupId)
+        runCatching { engine.reconcileDetailed(groupId) }.onFailure(::rethrowCancel)
+        publishStatus(groupId)
+        engine.groupStatus(groupId)
+    }
+
+    fun groupStatus(groupId: String): GroupStatus = engine.groupStatus(groupId)
+
+    // ---------------------------------------------------------------------------
+    // Chats (section 7)
+    // ---------------------------------------------------------------------------
+
+    suspend fun chats(): List<ChatRow> = withContext(Dispatchers.IO) { server.chats() }
+
+    suspend fun createChat(memberIds: List<String>, isDirect: Boolean, title: String?): ChatCreated = withContext(Dispatchers.IO) {
+        val created = chatService.createChat(memberIds, isDirect, title)
+        refreshGroups()
+        created
+    }
+
+    suspend fun renameChat(groupId: String, title: String) = withContext(Dispatchers.IO) { chatService.rename(groupId, title) }
+
+    suspend fun addChatMember(chatId: String, groupId: String, userId: String) = withContext(Dispatchers.IO) {
+        chatService.addMember(chatId, groupId, userId)
+    }
+
+    suspend fun leaveChat(chatId: String, groupId: String) = withContext(Dispatchers.IO) {
+        chatService.leave(chatId, groupId)
+        refreshGroups()
+    }
+
+    suspend fun sendChatMessage(groupId: String, body: String, photos: List<PhotoInput>, replyTo: String?) = withContext(Dispatchers.IO) {
+        engine.sendChatMessage(groupId, body, photos, replyTo)
+    }
+
+    /** Newest first. */
+    fun chatMessages(groupId: String, limit: Int): Flow<List<StoredChatMessage>> =
+        chatDatabase.chats().observe(groupId, limit).map { list -> list.map { it.toStored() } }
+
+    /** The newest message of every chat (group id to message). */
+    fun lastChatMessages(): Flow<Map<String, StoredChatMessage>> =
+        chatDatabase.chats().observeLast().map { list -> list.associate { it.groupId to it.toStored() } }
+
+    fun chatTitles(): Flow<Map<String, String>> =
+        chatDatabase.chats().observeTitles().map { list -> list.associate { it.groupId to it.title } }
+
+    fun unreadCounts(): Flow<Map<String, Int>> =
+        chatDatabase.chats().observeUnread(userId).map { list -> list.associate { it.groupId to it.unread } }
+
+    suspend fun markChatRead(groupId: String, messageId: Long) = withContext(Dispatchers.IO) {
+        chatStore.markRead(groupId, messageId)
+    }
+
+    fun sentAt(message: StoredChatMessage): Instant = runCatching { parseTimestamp(message.payload.sentAt) }.getOrElse { Instant.now() }
+
+    // ---------------------------------------------------------------------------
+    // Good-terms tracker (section 9)
+    // ---------------------------------------------------------------------------
+
+    suspend fun termsEnabled(familyId: String): Boolean = withContext(Dispatchers.IO) { termsService.enabled(familyId) }
+
+    suspend fun setTermsEnabled(familyId: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+        termsService.setEnabled(familyId, enabled)
+    }
+
+    /** Catches up the groups entry keys arrive in, then reads the entries. */
+    suspend fun termsEntries(familyId: String): TermsService.Entries = withContext(Dispatchers.IO) {
+        refreshGroups()
+        for (info in _allGroups.value.values) {
+            if (GroupKind.carriesTermsKeys(info.row.kind) && info.row.familyId == familyId) syncGroup(info.row.id)
+        }
+        termsService.entries(familyId)
+    }
+
+    suspend fun saveTermsEntry(
+        familyId: String,
+        existing: TermsEntry?,
+        subjectUser: String,
+        status: String,
+        note: String,
+        since: java.time.LocalDate,
+        audience: String,
+    ) = withContext(Dispatchers.IO) {
+        termsService.save(familyId, existing, subjectUser, status, note, since, audience)
+        refreshGroups()
+    }
+
+    suspend fun deleteTermsEntry(familyId: String, entry: TermsEntry) = withContext(Dispatchers.IO) {
+        termsService.delete(familyId, entry)
+    }
 
     private fun rethrowCancel(e: Throwable) {
         if (e is CancellationException) throw e

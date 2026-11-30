@@ -84,3 +84,30 @@ data class AcceptInviteParams(@SerialName("invite_code") val inviteCode: String)
 
 /** A family member with their display name, for the Family tab and author names. */
 data class Member(val userId: String, val displayName: String, val role: Role)
+
+/** A row of `joint_event_schedule` (server-readable, like the calendar). */
+@Serializable
+data class ScheduleItem(
+    val id: String,
+    @SerialName("event_id") val eventId: String,
+    val title: String,
+    @SerialName("starts_at") val startsAt: String,
+    @SerialName("ends_at") val endsAt: String? = null,
+    val location: String = "",
+    val notes: String = "",
+    @SerialName("created_by") val createdBy: String? = null,
+)
+
+@Serializable
+data class NewScheduleItem(
+    @SerialName("event_id") val eventId: String,
+    val title: String,
+    @SerialName("starts_at") val startsAt: String,
+    @SerialName("ends_at") val endsAt: String?,
+    val location: String,
+    val notes: String,
+    @SerialName("created_by") val createdBy: String,
+)
+
+/** Someone the person may start a chat with (shares a family or an active joint event). */
+data class Person(val userId: String, val displayName: String)

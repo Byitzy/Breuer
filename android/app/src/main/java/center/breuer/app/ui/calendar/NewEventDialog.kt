@@ -162,7 +162,7 @@ fun NewEventDialog(saving: Boolean, onDismiss: () -> Unit, onSave: (EventDraft) 
 }
 
 @Composable
-private fun LabeledSwitch(@StringRes label: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun LabeledSwitch(@StringRes label: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(label), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onChange)
@@ -170,7 +170,7 @@ private fun LabeledSwitch(@StringRes label: Int, checked: Boolean, onChange: (Bo
 }
 
 @Composable
-private fun DateTimeRow(date: LocalDate, time: LocalTime, allDay: Boolean, onDate: () -> Unit, onTime: () -> Unit) {
+internal fun DateTimeRow(date: LocalDate, time: LocalTime, allDay: Boolean, onDate: () -> Unit, onTime: () -> Unit) {
     val locale = appLocale()
     val context = LocalContext.current
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -189,7 +189,7 @@ private fun DateTimeRow(date: LocalDate, time: LocalTime, allDay: Boolean, onDat
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DatePick(initial: LocalDate, onDismiss: () -> Unit, onPicked: (LocalDate) -> Unit) {
+internal fun DatePick(initial: LocalDate, onDismiss: () -> Unit, onPicked: (LocalDate) -> Unit) {
     // The Material date picker works in UTC milliseconds.
     val state = rememberDatePickerState(initialSelectedDateMillis = initial.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
     DatePickerDialog(
@@ -208,7 +208,7 @@ private fun DatePick(initial: LocalDate, onDismiss: () -> Unit, onPicked: (Local
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TimePick(initial: LocalTime, onDismiss: () -> Unit, onPicked: (LocalTime) -> Unit) {
+internal fun TimePick(initial: LocalTime, onDismiss: () -> Unit, onPicked: (LocalTime) -> Unit) {
     val context = LocalContext.current
     val state = rememberTimePickerState(initial.hour, initial.minute, DateFormat.is24HourFormat(context))
     AlertDialog(

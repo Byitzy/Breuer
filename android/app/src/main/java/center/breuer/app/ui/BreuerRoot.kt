@@ -12,7 +12,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import center.breuer.app.AppContainer
 import center.breuer.app.R
+import center.breuer.app.ui.chats.ChatScreen
 import center.breuer.app.ui.devices.ApproveDeviceScreen
+import center.breuer.app.ui.events.EventScreen
+import center.breuer.app.ui.terms.TermsScreen
 import center.breuer.app.ui.devices.DeviceSetupScreen
 import center.breuer.app.ui.devices.DevicesScreen
 import center.breuer.app.ui.main.MainScreen
@@ -29,6 +32,9 @@ import kotlinx.serialization.Serializable
 @Serializable data object DeviceSetupRoute
 @Serializable data object DevicesRoute
 @Serializable data object ApproveDeviceRoute
+@Serializable data class ChatRoute(val groupId: String, val chatId: String)
+@Serializable data class EventRoute(val eventId: String)
+@Serializable data class TermsRoute(val familyId: String, val familyName: String)
 
 @Composable
 fun BreuerRoot(container: AppContainer) {
@@ -88,7 +94,37 @@ fun BreuerRoot(container: AppContainer) {
                 onAddFamily = { nav.navigate(OnboardingRoute(addFamily = true)) },
                 onOpenDeviceSetup = { nav.navigate(DeviceSetupRoute) { launchSingleTop = true } },
                 onOpenDevices = { nav.navigate(DevicesRoute) { launchSingleTop = true } },
+                onOpenChat = { groupId, chatId -> nav.navigate(ChatRoute(groupId, chatId)) { launchSingleTop = true } },
+                onOpenEvent = { eventId -> nav.navigate(EventRoute(eventId)) { launchSingleTop = true } },
+                onOpenTerms = { familyId, name -> nav.navigate(TermsRoute(familyId, name)) { launchSingleTop = true } },
             )
+        }
+        composable<ChatRoute> { entry ->
+            val route = entry.toRoute<ChatRoute>()
+            val uid = state.userId
+            if (uid == null) {
+                LoadingBox()
+            } else {
+                ChatScreen(container, uid, state.memberships, route.groupId, route.chatId, onBack = { nav.popBackStack() })
+            }
+        }
+        composable<EventRoute> { entry ->
+            val route = entry.toRoute<EventRoute>()
+            val uid = state.userId
+            if (uid == null) {
+                LoadingBox()
+            } else {
+                EventScreen(container, uid, state.memberships, route.eventId, onBack = { nav.popBackStack() })
+            }
+        }
+        composable<TermsRoute> { entry ->
+            val route = entry.toRoute<TermsRoute>()
+            val uid = state.userId
+            if (uid == null) {
+                LoadingBox()
+            } else {
+                TermsScreen(container, uid, route.familyId, route.familyName, onBack = { nav.popBackStack() })
+            }
         }
         composable<DeviceSetupRoute> {
             val uid = state.userId
