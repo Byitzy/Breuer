@@ -2,8 +2,8 @@
 // linked families and members, and the schedule. Changes go through the
 // joint-event RPCs (supabase/migrations/20261129000002_encryption.sql).
 
-import { supabase } from "@/lib/supabase";
-import type { JointEvent, JointScheduleItem } from "@/lib/types";
+import { supabase } from "./supabase";
+import type { JointEvent, JointScheduleItem } from "./types";
 
 export interface EventMember {
   userId: string;
@@ -11,7 +11,10 @@ export interface EventMember {
 }
 
 export interface EventSummary extends JointEvent {
+  /** linked families, in the order they were linked (the creating family first) */
   familyIds: string[];
+  /** names of the linked families the caller may read, in the same order */
+  familyNames: string[];
   members: EventMember[];
 }
 
@@ -25,16 +28,33 @@ export async function loadEvents(): Promise<EventSummary[]> {
   const sb = supabase();
   const [events, families, members] = await Promise.all([
     sb.from("joint_events").select("id, title, status, created_by_family, created_at").order("created_at", { ascending: false }),
-    sb.from("joint_event_families").select("event_id, family_id"),
+    sb.from("joint_event_families").select("event_id, family_id").order("linked_at"),
     sb.from("joint_event_members").select("event_id, user_id, added_at").order("added_at"),
   ]);
   const fam = check(families) as { event_id: string; family_id: string }[];
   const mem = check(members) as { event_id: string; user_id: string; added_at: string }[];
-  return (check(events) as JointEvent[]).map((e) => ({
-    ...e,
-    familyIds: fam.filter((f) => f.event_id === e.id).map((f) => f.family_id),
-    members: mem.filter((m) => m.event_id === e.id).map((m) => ({ userId: m.user_id, addedAt: m.added_at })),
-  }));
+  // Anyone who can see an event may read the names of the families linked to it.
+  const ids = [...new Set(fam.map((f) => f.family_id))];
+  const names = new Map<string, string>();
+  if (ids.length) {
+    const r = await sb.from("families").select("id, name").in("id", ids);
+    for (const f of check(r) as { id: string; name: string }[]) names.set(f.id, f.name);
+  }
+  return (check(events) as JointEvent[]).map((e) => {
+    const familyIds = fam.filter((f) => f.event_id === e.id).map((f) => f.family_id);
+    return {
+      ...e,
+      familyIds,
+      familyNames: familyIds.map((id) => names.get(id)).filter((n): n is string => !!n),
+      members: mem.filter((m) => m.event_id === e.id).map((m) => ({ userId: m.user_id, addedAt: m.added_at })),
+    };
+  });
+}
+
+/** "Breuer", "Breuer and Klein", "Breuer, Klein and Weiss". */
+export function joinNames(names: string[], and: (first: string, last: string) => string): string {
+  if (names.length < 2) return names[0] ?? "";
+  return and(names.slice(0, -1).join(", "), names[names.length - 1]);
 }
 
 export async function loadSchedule(eventId: string): Promise<JointScheduleItem[]> {

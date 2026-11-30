@@ -22,6 +22,7 @@ import {
   createJointEvent,
   createJointEventLink,
   joinJointEvent,
+  joinNames,
   leaveJointEvent,
   loadEvents,
   loadNames,
@@ -100,7 +101,9 @@ function EventList({ events, error }: { events: EventSummary[]; error: string })
                   <p className="truncate font-semibold" dir="auto">
                     {e.title}
                   </p>
-                  <p className="text-sm text-muted">{t("event_families_count", { n: e.familyIds.length })}</p>
+                  <p className="text-sm text-muted" dir="auto" data-testid="event-families">
+                    <FamilyNames event={e} />
+                  </p>
                 </div>
                 <div className="flex shrink-0 gap-1">
                   {joined && <RoleBadge label={t("event_joined_badge")} />}
@@ -292,9 +295,11 @@ function EventDetail({ event, reload }: { event: EventSummary | null; reload: ()
           {archived && <RoleBadge label={t("event_archived_badge")} />}
         </div>
         <p className="text-sm text-muted">
-          {t("event_your_families", { names: myLinked.map((m) => m.families.name).join(", ") })}
+          <span data-testid="event-families">
+            <FamilyNames event={ev} />
+          </span>
           {" · "}
-          {t("event_families_count", { n: ev.familyIds.length })}
+          {t("event_your_families", { names: myLinked.map((m) => m.families.name).join(", ") })}
         </p>
         {archived && (
           <p className="rounded-xl bg-accent-soft p-3 text-sm" data-testid="event-archived">
@@ -389,13 +394,22 @@ function EventDetail({ event, reload }: { event: EventSummary | null; reload: ()
             kind="event"
             nameOf={nameOf}
             onUnknownAuthor={loadMemberNames}
-            canDelete={(p) => p.author === me}
+            canDelete={(p) => p.author === me || linkedAdmin}
             readOnly={archived}
           />
         )}
       </section>
     </div>
   );
+}
+
+/** The linked families by name ("Breuer and Klein"); the count while some name cannot be read. */
+function FamilyNames({ event }: { event: EventSummary }) {
+  const { t } = useI18n();
+  if (!event.familyNames.length || event.familyNames.length < event.familyIds.length) {
+    return <>{t("event_families_count", { n: event.familyIds.length })}</>;
+  }
+  return <>{joinNames(event.familyNames, (first, last) => t("names_and", { first, last }))}</>;
 }
 
 function BackLink() {

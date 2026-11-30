@@ -95,6 +95,8 @@ export const FAST_TIMING: Timing = { pollMs: 1_000, reconcileMs: 2_000, maxRecon
 export const KEY_PACKAGE_TARGET = 20;
 export const KEY_PACKAGE_LOW = 10;
 const PAGE = 100;
+/** Section 9: an author re-sends every current tracker key this often, when the group's membership changed. */
+export const TERMS_RESEND_MS = 24 * 60 * 60 * 1000;
 
 export interface E2EEOptions {
   crypto: CryptoModule;
@@ -123,6 +125,11 @@ interface GroupMeta {
   unauthorized: string[];
   /** welcome of our pending add commit, kept until delivered */
   pendingWelcome?: { welcome: Uint8Array; devices: string[] };
+  /** section 9: the MLS members ("user/device") this person's tracker keys were last sent to */
+  termsMembers?: string[];
+  /** section 9: when termsMembers last changed, and when all keys were last re-sent for that */
+  termsChangedAt?: number;
+  termsResentAt?: number;
 }
 
 interface CachedList {
@@ -874,6 +881,7 @@ export class E2EE {
       if (this.isActive(gidB)) {
         await this.recoverPending(g.id);
         await this.catchUp(g.id);
+        await this.termsAudienceLocked(g.id);
         const meta = await this.groupMeta(g.id);
         status = this.isActive(gidB) ? { kind: "ready", unauthorized: meta.unauthorized.length > 0 } : { kind: "waiting" };
       } else {
@@ -1105,6 +1113,7 @@ export class E2EE {
         if (!immediate && Number(this.dev().groupEpoch(gidB)) !== epochBefore) return;
         this.lastReconcile.set(gid, Date.now());
         await this.reconcileLocked(gid);
+        await this.termsAudienceLocked(gid);
       }).catch(() => undefined);
     }, delay);
   }
@@ -1115,7 +1124,9 @@ export class E2EE {
       const gid = this.scopes.get(scope);
       if (!gid || !this.isActive(uuidToBytes(gid))) return "skipped";
       await this.catchUp(gid);
-      return this.reconcileLocked(gid);
+      const r = await this.reconcileLocked(gid);
+      await this.termsAudienceLocked(gid);
+      return r;
     });
   }
 
@@ -1446,11 +1457,16 @@ export class E2EE {
 
   /** Opens a row with a key this device holds; checks the entry id and, when known, the key's sender. */
   private async openTermsRow(row: TermsRow): Promise<TermsContent | null> {
+    return (await this.openTermsRowWithKey(row))?.content ?? null;
+  }
+
+  /** Same as openTermsRow, also giving the key that opened the row (the entry's current key). */
+  private async openTermsRowWithKey(row: TermsRow): Promise<{ content: TermsContent; key: string } | null> {
     for (const k of await this.termsKeys(row.id)) {
       if (k.sender && k.sender !== row.author_id) continue;
       try {
         const content = parseTermsEntry(this.c.decryptAttachment(row.ciphertext, fromBase64(k.key)));
-        if (content && content.entry_id === row.id.toLowerCase()) return content;
+        if (content && content.entry_id === row.id.toLowerCase()) return { content, key: k.key };
       } catch {
         // another version's key
       }
@@ -1518,6 +1534,7 @@ export class E2EE {
       if ((await this.reconcileLocked(gid)) !== "conflict") break;
     }
     if ((await this.groupMeta(gid)).unauthorized.length) throw new E2EEError("group_untrusted");
+    await this.termsAudienceLocked(gid);
     return gid;
   }
 
@@ -1620,16 +1637,73 @@ export class E2EE {
     const current = (await this.server.getGroupMembers(circle.id)).filter((u) => u !== this.userId).sort();
     if (wanted.join(",") === current.join(",")) return;
     await this.server.setCircleMembers(circle.id, wanted);
-    const gid = await this.prepareGroupLocked(groupScope(circle.id));
-    const circleRows = mine.filter((r) => r.audience === "circle" && contents.has(r.id));
-    for (const r of circleRows.sort((a, b) => (a.updated_at < b.updated_at ? -1 : 1))) {
-      const enc = this.c.encryptAttachment(encodeTermsEntry(contents.get(r.id)!));
-      const key = toBase64(enc.key);
-      await this.sendTermsKeyLocked(gid, r.id, key);
-      await this.addTermsKey(r.id, key, this.userId);
-      await this.server.updateTermsRow(r.id, { audience: "circle", group_id: gid, ciphertext: enc.ciphertext });
+    // Reconciles the MLS group to the new list; the audience rule then
+    // re-sends current keys to people added and re-keys for people removed.
+    await this.prepareGroupLocked(groupScope(circle.id));
+  }
+
+  /**
+   * Section 9, "Audience changes", for every audience group (family, pair,
+   * circle). Compares the group's MLS members with those this device last
+   * sent this person's keys to:
+   * - someone left (a removed device, a person who left the family or the
+   *   circle): every entry of this author for the group gets a new key, so
+   *   they cannot read later versions;
+   * - someone joined (a new member or device): the current key of every
+   *   entry of this author for the group is sent again;
+   * - nothing changed now, but the membership changed since the last full
+   *   re-send more than a day ago: every current key is sent again, for
+   *   devices that missed one.
+   * On failure nothing is recorded, so the next sync tries again.
+   */
+  private async termsAudienceLocked(gid: string) {
+    const gidB = uuidToBytes(gid);
+    if (!this.isActive(gidB)) return;
+    const members = this.dev()
+      .groupMembers(gidB)
+      .map((m) => memberKey(m.userId, m.deviceId))
+      .sort();
+    const meta = await this.groupMeta(gid);
+    const known = meta.termsMembers;
+    const now = Date.now();
+    const joined = known ? members.filter((m) => !known.includes(m)) : members;
+    const left = known ? known.filter((m) => !members.includes(m)) : [];
+    const changed = joined.length > 0 || left.length > 0;
+    const resentAt = meta.termsResentAt ?? 0;
+    const daily = !changed && (meta.termsChangedAt ?? 0) > resentAt && now - resentAt >= TERMS_RESEND_MS;
+    if (!changed && !daily) return;
+    try {
+      const g = await this.server.getGroup(gid);
+      const tracker = g && g.family_id && (g.kind === "family" || g.kind === "pair" || g.kind === "circle");
+      const rows = tracker
+        ? (await this.server.listTermsRows(g.family_id!))
+            .filter((r) => r.author_id === this.userId && r.audience !== "self" && r.group_id === gid)
+            .sort((a, b) => (a.updated_at < b.updated_at ? -1 : 1))
+        : [];
+      let rekeyed = 0;
+      for (const r of rows) {
+        const opened = await this.openTermsRowWithKey(r);
+        if (!opened) continue;
+        if (left.length) {
+          const enc = this.c.encryptAttachment(encodeTermsEntry(opened.content));
+          const key = toBase64(enc.key);
+          await this.sendTermsKeyLocked(gid, r.id, key);
+          await this.addTermsKey(r.id, key, this.userId);
+          await this.server.updateTermsRow(r.id, { audience: r.audience, group_id: gid, ciphertext: enc.ciphertext });
+          rekeyed++;
+        } else {
+          await this.sendTermsKeyLocked(gid, r.id, opened.key);
+        }
+      }
+      if (rekeyed) await this.writeBackup(false);
+    } catch {
+      return; // tried again at the next sync
     }
-    await this.writeBackup(false);
+    const after = await this.groupMeta(gid);
+    after.termsMembers = members;
+    if (changed) after.termsChangedAt = now;
+    if (!known || daily) after.termsResentAt = now;
+    await this.setGroupMeta(gid, after);
   }
 
   // ---------------------------------------------------------------------

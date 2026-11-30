@@ -4,10 +4,10 @@
 // semantics.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { byteaToBuffer, startFakeSupabase } from "../../../e2e/fake-supabase.mjs";
 import { contains, utf8 } from "./bytes";
-import { E2EEError, eventScope, groupScope } from "./e2ee";
+import { E2EEError, TERMS_RESEND_MS, eventScope, groupScope } from "./e2ee";
 import { encodeTermsEntry, encodeTermsKey, parseTermsEntry, parseTermsKey } from "./formats";
 import { clientFor, loadCryptoForTests, openDevice, type FakeHandle } from "./testing";
 
@@ -190,6 +190,40 @@ describe("joint events: linking, joining, the encrypted event feed", () => {
     await ada.e2ee.syncEvent(eid);
     expect((await abe.e2ee.listPosts(eventScope(eid), { limit: 10 })).posts.map((p) => p.body)).toEqual(["Hello from family B"]);
     expect((await ada.e2ee.listPosts(eventScope(eid), { limit: 10 })).posts.map((p) => p.body)).toEqual(["Hello from family B", secret]);
+  });
+
+  it("an admin of a linked family deletes other people's posts and photos in the event feed; other members cannot", async () => {
+    const scope = eventScope(eid);
+    const gid = ada.e2ee.groupIdOf(scope)!;
+    await ben.e2ee.sendPost(scope, "Photo from Ben to remove", [
+      { full: { bytes: photo(3, 2500), w: 800, h: 600, mime: "image/jpeg" }, thumb: { bytes: photo(4, 600), w: 400, h: 300, mime: "image/jpeg" } },
+    ]);
+    for (const d of [ada, abe]) await d.e2ee.syncEvent(eid);
+    const find = async (d: Device, body: string) => (await d.e2ee.listPosts(scope, { limit: 20 })).posts.find((p) => p.body === body)!;
+
+    // Abe (adult, joined) cannot delete Ben's post.
+    const seenByAbe = await find(abe, "Photo from Ben to remove");
+    await expect(abe.e2ee.deletePost(seenByAbe)).rejects.toThrow("not_allowed");
+    expect(fake.db.mls_messages.some((m) => m.id === seenByAbe.messageId)).toBe(true);
+
+    // Ada is an admin of family A, which is linked to the event: she can.
+    const seenByAda = await find(ada, "Photo from Ben to remove");
+    const paths = seenByAda.attachments.map((a) => `encrypted-media/${a.path}`);
+    expect(paths.every((p) => fake.db.storage.has(p))).toBe(true);
+    await ada.e2ee.deletePost(seenByAda);
+    expect(fake.db.mls_messages.some((m) => m.id === seenByAda.messageId)).toBe(false);
+    expect(paths.some((p) => fake.db.storage.has(p))).toBe(false);
+    expect(fake.db.mls_messages.some((m) => m.group_id === gid)).toBe(true);
+  });
+
+  it("people who can see the event read the linked families' names, nothing more; others do not", async () => {
+    const names = async (email: string, ids: string[]) =>
+      (((await sbOf(email).from("families").select("id, name").in("id", ids)).data ?? []) as { name: string }[]).map((f) => f.name).sort();
+    expect(await names(BEN, [famA, famB, famC])).toEqual(["Family A", "Family B"]);
+    expect(await names(ABE, [famA, famB, famC])).toEqual(["Family A", "Family B"]);
+    expect(await names(OZ, [famA, famB, famC])).toEqual(["Family C"]);
+    // Only the names: not the other family's members.
+    expect((await sbOf(BEN).from("family_members").select("user_id").eq("family_id", famA)).data).toEqual([]);
   });
 
   it("the schedule is editable by adult or admin members only", async () => {
@@ -389,5 +423,142 @@ describe("good-terms tracker", () => {
     await expect(
       uri.e2ee.saveTerms(fid, { subject: uri.userId, status: "fine", note: "", since: "", audience: "self" }),
     ).rejects.toBeInstanceOf(E2EEError);
+  });
+});
+
+describe("good-terms tracker: audience changes", () => {
+  const RINA = "rina@r.example"; // admin
+  const SAUL = "saul@r.example"; // author
+  const TEDY = "tedy@r.example";
+  const XENA = "xena@r.example"; // joins the family later
+  let fid: string;
+  let rina: Device;
+  let saul: Device;
+  let tedy: Device;
+  let xena: Device;
+  let familyEntry: string;
+  let pairEntry: string;
+  let pairScope: string;
+
+  const noteOf = async (d: Device, id: string) => (await d.e2ee.listTerms(fid)).find((e) => e.id === id)?.content?.note ?? null;
+  const keyMessages = (gid: string) => fake.db.mls_messages.filter((m) => m.group_id === gid && m.kind === "application").length;
+
+  async function link(of: Device, email: string): Promise<Device> {
+    const d = await openDevice(fake, email);
+    const s = await d.e2ee.startLink();
+    const { code } = await of.e2ee.approveLink(s.text);
+    expect(await s.poll()).toBe(code);
+    await s.confirm();
+    return d;
+  }
+
+  async function reconcile(d: Device, scope: string) {
+    await d.e2ee.syncFamily(scope);
+    let r = await d.e2ee.reconcile(scope);
+    for (let i = 0; i < 3 && r === "conflict"; i++) r = await d.e2ee.reconcile(scope);
+    expect(r).toBe("done");
+  }
+
+  const currentId = async (d: Device) => (await d.e2ee.listDevices()).find((x) => x.current)!.id;
+
+  it("sets up a family with a 'whole family' and a 'me and them' entry", async () => {
+    fid = await createFamily(RINA, "Audience family");
+    await invite(RINA, fid, SAUL);
+    await invite(RINA, fid, TEDY);
+    rina = await device(RINA);
+    saul = await device(SAUL);
+    tedy = await device(TEDY);
+    await rina.e2ee.syncFamily(fid);
+    await reconcile(rina, fid);
+    for (const d of [saul, tedy]) expect(await d.e2ee.syncFamily(fid)).toEqual({ kind: "ready", unauthorized: false });
+    await rpc(RINA, "set_terms_tracker", { fid, enabled: true });
+
+    familyEntry = await saul.e2ee.saveTerms(fid, { subject: tedy.userId, status: "fine", note: "family v1", since: "", audience: "family" });
+    familyEntry = await saul.e2ee.saveTerms(fid, { id: familyEntry, subject: tedy.userId, status: "great", note: "family v2", since: "", audience: "family" });
+    pairEntry = await saul.e2ee.saveTerms(fid, { subject: tedy.userId, status: "cool", note: "pair v1", since: "", audience: "pair" });
+    pairScope = groupScope(fake.db.terms_entries.find((t) => t.id === pairEntry)!.group_id!);
+    expect(await noteOf(tedy, familyEntry)).toBe("family v2");
+    expect(await noteOf(tedy, pairEntry)).toBe("pair v1");
+    expect(await noteOf(rina, pairEntry)).toBeNull();
+  });
+
+  it("a family member who joins later reads the current 'family' entry", async () => {
+    await invite(RINA, fid, XENA);
+    xena = await device(XENA);
+    expect(await xena.e2ee.syncFamily(fid)).toEqual({ kind: "waiting" });
+    await reconcile(rina, fid); // another member's device adds Xena
+    expect(await xena.e2ee.syncFamily(fid)).toEqual({ kind: "ready", unauthorized: false });
+    expect(await noteOf(xena, familyEntry)).toBeNull(); // the key went out before she joined
+
+    const gid = rina.e2ee.groupIdOf(fid)!;
+    const before = keyMessages(gid);
+    await saul.e2ee.syncFamily(fid); // the author's device sees the join and re-sends the current key
+    expect(keyMessages(gid)).toBe(before + 1);
+    expect(await noteOf(xena, familyEntry)).toBe("family v2");
+    // Nothing new to send on the next sync.
+    await saul.e2ee.syncFamily(fid);
+    expect(keyMessages(gid)).toBe(before + 1);
+  });
+
+  it("a device removed from the family group cannot read the next version of a 'family' entry", async () => {
+    const xena2 = await link(xena, XENA);
+    expect(await xena2.e2ee.syncFamily(fid)).toEqual({ kind: "waiting" });
+    await reconcile(rina, fid);
+    await saul.e2ee.syncFamily(fid); // joined: current key re-sent
+    expect(await noteOf(xena2, familyEntry)).toBe("family v2");
+    const oldCiphertext = fake.db.terms_entries.find((t) => t.id === familyEntry)!.ciphertext;
+
+    const xena2Id = await currentId(xena2);
+    await xena.e2ee.removeDevice(xena2Id);
+    await reconcile(rina, fid);
+    expect((await rina.e2ee.groupMembersOf(fid)).map((m) => m.deviceId)).not.toContain(xena2Id);
+    await saul.e2ee.syncFamily(fid); // left: the entry is re-encrypted with a new key
+    expect(fake.db.terms_entries.find((t) => t.id === familyEntry)!.ciphertext).not.toEqual(oldCiphertext);
+    expect(await noteOf(xena2, familyEntry)).toBeNull();
+    for (const d of [xena, tedy, rina]) expect(await noteOf(d, familyEntry)).toBe("family v2");
+
+    await saul.e2ee.saveTerms(fid, { id: familyEntry, subject: tedy.userId, status: "great", note: "family v3", since: "", audience: "family" });
+    expect(await noteOf(xena2, familyEntry)).toBeNull();
+    for (const d of [xena, tedy, rina]) expect(await noteOf(d, familyEntry)).toBe("family v3");
+  });
+
+  it("'me and them': a new device of the other person reads the current entry; a removed one cannot read the next version", async () => {
+    const tedy2 = await link(tedy, TEDY);
+    await tedy.e2ee.syncFamily(pairScope);
+    const gid = tedy.e2ee.groupIdOf(pairScope)!;
+    await reconcile(tedy, pairScope); // the other person's device adds their new device
+    expect(await tedy2.e2ee.syncFamily(pairScope)).toEqual({ kind: "ready", unauthorized: false });
+    const before = keyMessages(gid);
+    await saul.e2ee.syncFamily(pairScope);
+    expect(keyMessages(gid)).toBe(before + 1);
+    expect(await noteOf(tedy2, pairEntry)).toBe("pair v1");
+
+    const tedy2Id = await currentId(tedy2);
+    await tedy.e2ee.removeDevice(tedy2Id);
+    await reconcile(saul, pairScope); // the author's own reconciliation removes it and re-keys
+    expect((await saul.e2ee.groupMembersOf(pairScope)).map((m) => m.deviceId)).not.toContain(tedy2Id);
+    expect(await noteOf(tedy2, pairEntry)).toBeNull();
+    expect(await noteOf(tedy, pairEntry)).toBe("pair v1");
+
+    await saul.e2ee.saveTerms(fid, { id: pairEntry, subject: tedy.userId, status: "fine", note: "pair v2", since: "", audience: "pair" });
+    expect(await noteOf(tedy2, pairEntry)).toBeNull();
+    expect(await noteOf(tedy, pairEntry)).toBe("pair v2");
+    expect(await noteOf(xena, pairEntry)).toBeNull();
+  });
+
+  it("re-sends every current key once a day after the membership changed", async () => {
+    const gid = rina.e2ee.groupIdOf(fid)!;
+    await saul.e2ee.syncFamily(fid);
+    const before = keyMessages(gid);
+    const now = Date.now();
+    const spy = vi.spyOn(Date, "now").mockReturnValue(now + TERMS_RESEND_MS + 60_000);
+    try {
+      await saul.e2ee.syncFamily(fid);
+      expect(keyMessages(gid)).toBe(before + 1); // the one 'family' entry
+      await saul.e2ee.syncFamily(fid);
+      expect(keyMessages(gid)).toBe(before + 1); // once a day, not on every sync
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

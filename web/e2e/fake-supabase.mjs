@@ -106,15 +106,22 @@ function helpers(db) {
     if (!isGroupMember(gid, d.user_id)) return false;
     return !(d.platform === "web" && (g.kind === "chat" || g.kind === "event_chat"));
   };
-  const isGroupFamilyAdmin = (gid, uid) => {
-    const g = db.mls_groups.find((x) => x.id === gid);
-    return !!g && g.kind === "family" && isFamilyAdmin(g.family_id, uid);
-  };
   const isJointEventMember = (eid, uid) => db.joint_event_members.some((m) => m.event_id === eid && m.user_id === uid);
   const linkedFamilies = (eid) => db.joint_event_families.filter((f) => f.event_id === eid).map((f) => f.family_id);
   const isLinkedFamilyMember = (eid, uid) => linkedFamilies(eid).some((fid) => isFamilyMember(fid, uid));
   const isLinkedFamilyAdmin = (eid, uid) => linkedFamilies(eid).some((fid) => isFamilyAdmin(fid, uid));
   const canSeeJointEvent = (eid, uid) => isJointEventMember(eid, uid) || isLinkedFamilyMember(eid, uid);
+  // Admins of the family (family feed) or of a family linked to the event (event feed).
+  const isGroupFamilyAdmin = (gid, uid) => {
+    const g = db.mls_groups.find((x) => x.id === gid);
+    if (!g) return false;
+    if (g.kind === "family") return isFamilyAdmin(g.family_id, uid);
+    if (g.kind === "event_feed") return isLinkedFamilyAdmin(g.joint_event_id, uid);
+    return false;
+  };
+  // People who can see a joint event may read the names of the families linked to it.
+  const sharesJointEventWithFamily = (fid, uid) =>
+    db.joint_event_families.some((jf) => jf.family_id === fid && canSeeJointEvent(jf.event_id, uid));
   const eventActive = (eid) => db.joint_events.some((e) => e.id === eid && e.status === "active");
   const canEditJointSchedule = (eid, uid) =>
     eventActive(eid) &&
@@ -152,6 +159,7 @@ function helpers(db) {
     ownsActiveDevice,
     deviceCanJoinGroup,
     isGroupFamilyAdmin,
+    sharesJointEventWithFamily,
     isJointEventMember,
     isLinkedFamilyMember,
     isLinkedFamilyAdmin,
@@ -220,7 +228,7 @@ function policies(db) {
       update: (r, u) => r.id === u,
     },
     families: {
-      select: (r, u) => h.isFamilyMember(r.id, u),
+      select: (r, u) => h.isFamilyMember(r.id, u) || h.sharesJointEventWithFamily(r.id, u),
       update: (r, u) => h.isFamilyAdmin(r.id, u),
       delete: (r, u) => h.isFamilyAdmin(r.id, u),
     },

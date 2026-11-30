@@ -19,7 +19,9 @@
 //      another family and another browser, links his family with the code,
 //      joins, is added to the event's encrypted feed group by Avi's browser,
 //      and reads Avi's post and photo; both see the schedule with Hebrew
-//      dates. Bina (Avi's family, not joined) sees the event but no feed.
+//      dates; the event is shown with both families' names; Chaim, an admin
+//      of a linked family, removes one of Avi's event posts. Bina (Avi's
+//      family, not joined) sees the event but no feed.
 //   6. Good-terms tracker: off until Avi (admin) turns it on; his "whole
 //      family" entry is read by Bina; the circle option shows its warning.
 //   7. The fake server's stored messages, entries and files never contain
@@ -337,6 +339,26 @@ async function main() {
     await avi.locator('[data-testid="post-body"]', { hasText: eventReply }).waitFor({ timeout: LONG });
     log("Chaim (another family) decrypted Avi's event post and photo; Avi read Chaim's reply");
 
+    // Both families are named on the event page and in the list (not just counted).
+    await chaim.locator('[data-testid="event-families"]', { hasText: "Test Family and Chaim Family" }).waitFor({ timeout: LONG });
+    await chaim.goto(`${APP}/events`);
+    await chaim.locator('[data-testid="event-row"]', { hasText: "Test Family and Chaim Family" }).waitFor({ timeout: LONG });
+    await chaim.goto(eventUrl);
+    log("the event shows the linked families by name");
+
+    // Chaim is an admin of a linked family: he may remove Avi's event post.
+    const toRemove = "Event post for the admin to remove 3e1d";
+    await post(avi, toRemove);
+    const removable = chaim.locator('[data-testid="post"]', { hasText: toRemove });
+    await removable.waitFor({ timeout: LONG });
+    chaim.once("dialog", (d) => d.accept());
+    await removable.getByRole("button", { name: "Delete" }).click();
+    await removable.waitFor({ state: "detached", timeout: LONG });
+    await avi.reload();
+    await avi.locator('[data-testid="post-body"]', { hasText: eventReply }).waitFor({ timeout: LONG });
+    await avi.locator('[data-testid="post-body"]', { hasText: toRemove }).waitFor({ state: "detached", timeout: LONG });
+    log("an admin of a linked family removed another family's event post");
+
     await avi.getByRole("button", { name: "Add to schedule" }).click();
     await avi.getByLabel("What").fill("Chuppah");
     await avi.getByLabel("Where (optional)").fill("Main hall");
@@ -384,7 +406,7 @@ async function main() {
     assert((await avi.evaluate(() => document.documentElement.dir)) === "rtl", "Yiddish is right-to-left");
 
     // 5. The server never saw plaintext.
-    const texts = [early, secret, reply, after, early2, eventSecret, eventReply, termsNote].map((s) => Buffer.from(s));
+    const texts = [early, secret, reply, after, early2, eventSecret, eventReply, termsNote, "Event post for the admin"].map((s) => Buffer.from(s));
     assert(fake.db.mls_messages.length > 0, "messages were stored");
     for (const m of fake.db.mls_messages) {
       const ct = byteaToBuffer(m.ciphertext);
