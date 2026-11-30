@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// Feed / Calendar / Family tabs for the selected family, with a family
-/// switcher in the toolbar when the user belongs to more than one family.
+/// Feed / Chats / Calendar / Events / Family tabs for the selected family,
+/// with a family switcher in the toolbar when the user belongs to more than
+/// one family. Chats span all families.
 struct MainTabView: View {
     @Environment(AppModel.self) private var app
 
-    private enum MainTab: Hashable { case feed, calendar, family }
+    private enum MainTab: Hashable { case feed, chats, calendar, events, family }
     @State private var selection: MainTab = .feed
     @State private var isAddingFamily = false
 
@@ -20,11 +21,21 @@ struct MainTabView: View {
                 ProgressView()
             }
         }
+        // Live updates of every encrypted group (chats, events, tracker).
+        .task(id: listenerKey) {
+            await app.secure?.listenEverywhere(familyIds: app.memberships.map(\.family.id))
+        }
         .sheet(isPresented: $isAddingFamily) {
             NavigationStack {
                 OnboardingView(isAddingFamily: true)
             }
         }
+    }
+
+    /// Changes when encryption becomes ready, restarting the live updates.
+    private var listenerKey: String {
+        guard let secure = app.secure, secure.phase == .ready else { return "off" }
+        return secure.userId.uuidString
     }
 
     private func tabs(for membership: Membership) -> some View {
@@ -51,6 +62,26 @@ struct MainTabView: View {
             .tabItem { Label("tabs.feed", systemImage: "text.bubble") }
             .tag(MainTab.feed)
 
+            Group {
+                if let secure = app.secure, let userId = app.userId {
+                    ChatsView(model: ChatsModel(
+                        repository: app.repository,
+                        events: SupabaseSecureServer(client: app.client),
+                        secure: secure,
+                        me: userId,
+                        familyIds: app.memberships.map(\.family.id)
+                    ))
+                } else {
+                    NavigationStack {
+                        SecureFailedView(message: String(localized: "secure.error.notReady")) {
+                            Task { await app.retrySecure() }
+                        }
+                    }
+                }
+            }
+            .tabItem { Label("tabs.chats", systemImage: "bubble.left.and.bubble.right") }
+            .tag(MainTab.chats)
+
             NavigationStack {
                 CalendarView(model: CalendarModel(
                     repository: app.repository,
@@ -63,6 +94,19 @@ struct MainTabView: View {
             }
             .tabItem { Label("tabs.calendar", systemImage: "calendar") }
             .tag(MainTab.calendar)
+
+            NavigationStack {
+                EventsView(model: EventsModel(
+                    server: SupabaseSecureServer(client: app.client),
+                    me: app.userId ?? UUID(),
+                    memberships: app.memberships,
+                    currentFamilyId: membership.family.id
+                ))
+                .navigationTitle("tabs.events")
+                .toolbar { switcherItem }
+            }
+            .tabItem { Label("tabs.events", systemImage: "party.popper") }
+            .tag(MainTab.events)
 
             NavigationStack {
                 FamilyView(

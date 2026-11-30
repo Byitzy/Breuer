@@ -7,8 +7,9 @@ Native SwiftUI client for Breuer. It implements the screens in
 - Swift 6 (strict concurrency), SwiftUI, Observation, async/await
 - iOS 17.0+, iPhone and iPad
 - [supabase-swift](https://github.com/supabase/supabase-swift) pinned to **2.55.6**
-- End-to-end encrypted family feed on the shared crypto core in [`../crypto`](../crypto)
-  (Rust, OpenMLS), linked as a static `BreuerCrypto.xcframework`
+- End-to-end encrypted family feed, chats, joint events and the good-terms tracker on the
+  shared crypto core in [`../crypto`](../crypto) (Rust, OpenMLS), linked as a static
+  `BreuerCrypto.xcframework`
 - Bundle id `center.breuer.app`
 - English and Yiddish (`yi`, right-to-left) through String Catalogs
 
@@ -105,16 +106,20 @@ ios/
     Logic/                   pure Swift: Hebrew dates, grouping, permissions, input rules
     Secure/
       Core/                  encryption protocol (docs/CLIENT-PROTOCOL.md), Foundation only:
-                             SecureCore actor, rules, post/backup JSON, bytea, protocols
+                             SecureCore actor (+Chats, +Terms), rules (ChatRules, TermsRules),
+                             message and backup JSON, bytea, server and store protocols
       Crypto/                adapter from the generated binding to the core's protocols
-      Services/              Supabase server, Keychain vault, SwiftData store of posts
+      Services/              Supabase server (also joint events), Keychain vault, SwiftData store
+                             of posts, chat messages and tracker keys
     Services/                Supabase client, repository (tables, RPCs), image downscaling
     State/                   @MainActor @Observable view models (AppModel, SecureModel, ...)
     Views/                   SwiftUI screens
     Resources/               asset catalog, String Catalogs
     Info.plist
   BreuerTests/               XCTest: pure logic, protocol rules, and the protocol end to end
-                             (several phones on the real crypto core and an in-memory server)
+                             (several phones on the real crypto core and an in-memory server
+                             that follows the database rules): feed, chats, joint events,
+                             tracker visibility and audience changes
   scripts/build-crypto.sh    builds ../crypto into Vendor/
   Vendor/                    generated, gitignored
 ```
@@ -150,5 +155,32 @@ ios/
   `mls_messages` row and, for the author, its photos), and the event's creator or an
   admin can delete an event. Both ask for confirmation first. The old plaintext `posts`
   table and `family-media` bucket are no longer used.
+- **Chats** (`docs/CLIENT-PROTOCOL.md` section 7, phones only): direct chats (one per pair;
+  `create_chat` returns the existing one) and group chats with anyone who shares a family or
+  an active joint event. Each chat is its own MLS group, founded by the creating phone;
+  reconciliation adds every member's phones and never web devices. Messages (text, photos,
+  replies) and group names (`chat_title`, newest wins) are kept in SwiftData; the list shows
+  the name (or the other people), last message, time and an unread count kept on the phone.
+  Leaving uses `leave_chat`; the others' phones remove the leaver's devices. One realtime
+  channel (`SecureModel.listenEverywhere`) covers all groups: `mls_messages` inserts and
+  deletes, welcomes for this device and `group_members` changes, plus a once-a-minute pass
+  over every local group.
+- **Joint events** (section 8): Events tab. Admins create an event and share an 8-character
+  link code; an admin of another family accepts it. Members of linked families join or leave;
+  admins of a linked family remove people and archive (read-only afterwards). Each event has a
+  schedule with Hebrew dates (adult or admin members edit), an encrypted feed (same screen as
+  the family feed) and an encrypted chat. Other families' names are not readable, so they show
+  as "Another family".
+- **Good-terms tracker** (section 9): off by default; an admin switches it on in the Family
+  tab. Entries (person, status, note, since) are encrypted with a fresh attachment key; "Only
+  me" keys go into the backup's `terms_keys`, the other audiences get `terms_key` messages in
+  the pair, family or circle group. The circle holds everyone whose newest entry is great or
+  fine, kept only while there is a circle entry; the form warns that everyone on it can see
+  who else is. When devices join an audience group the author's phone re-sends the current
+  keys; when devices leave it re-encrypts the entries with new keys; once a day it re-sends if
+  the membership changed. Keys are used only when sent by the entry's author (or restored from
+  the person's own backup). "Shared with me" lists entries others let this person read.
+- **Backup history** adds `chats` (chat messages and titles) and `terms_keys` to the posts and
+  deleted ids.
 - **Families:** the selected family is remembered in `UserDefaults` (`selectedFamilyId`).
   The family switcher appears in the toolbar when you belong to more than one family.

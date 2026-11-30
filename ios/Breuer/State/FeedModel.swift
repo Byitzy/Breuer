@@ -2,12 +2,20 @@ import Foundation
 import Observation
 import UIKit
 
-/// The encrypted family feed for one family: posts are MLS application
-/// messages in the family group (docs/CLIENT-PROTOCOL.md, section 5), read
-/// from the local store of decrypted posts, 30 at a time, newest first.
+/// An encrypted feed: a family's (docs/CLIENT-PROTOCOL.md, section 5) or a
+/// joint event's (section 8, same post format). Posts are MLS application
+/// messages in the feed's group, read from the local store of decrypted
+/// posts, 30 at a time, newest first.
 @MainActor
 @Observable
 final class FeedModel {
+    enum Source: Equatable {
+        case family(UUID)
+        /// A joint event's `event_feed` group. Posting stops when the event
+        /// is archived.
+        case eventFeed(groupId: String, canPost: Bool)
+    }
+
     private(set) var posts: [FeedPost] = []
     private(set) var authorNames: [String: String] = [:]
     private(set) var isLoading = false
@@ -18,7 +26,7 @@ final class FeedModel {
     private(set) var groupId: String?
     var errorMessage: String?
 
-    let familyId: UUID
+    let source: Source
     let currentUserId: UUID?
     let role: MemberRole?
     let secure: SecureModel
@@ -28,22 +36,45 @@ final class FeedModel {
     init(repository: Repository, secure: SecureModel, familyId: UUID, currentUserId: UUID?, role: MemberRole?) {
         self.repository = repository
         self.secure = secure
-        self.familyId = familyId
+        self.source = .family(familyId)
         self.currentUserId = currentUserId
         self.role = role
+    }
+
+    /// A joint event's feed; `names` are the event members' display names.
+    init(repository: Repository, secure: SecureModel, eventFeed groupId: String, canPost: Bool,
+         currentUserId: UUID?, names: [String: String]) {
+        self.repository = repository
+        self.secure = secure
+        self.source = .eventFeed(groupId: groupId, canPost: canPost)
+        self.currentUserId = currentUserId
+        self.role = nil
+        self.groupId = groupId
+        self.authorNames = names
     }
 
     var groupState: GroupState? { groupId.flatMap { secure.groupStates[$0] } }
 
     /// Posting is blocked until this phone is in the group, and while the
     /// group holds a device its owner never approved.
-    var canCompose: Bool { Permissions.canPost(role: role) && groupState == .ready }
+    var canCompose: Bool {
+        switch source {
+        case .family: Permissions.canPost(role: role) && groupState == .ready
+        case .eventFeed(_, let canPost): canPost && groupState == .ready
+        }
+    }
 
     var revision: Int { groupId.flatMap { secure.postsRevision[$0] } ?? 0 }
 
     func canDelete(_ post: FeedPost) -> Bool {
         guard let author = UUID(uuidString: post.senderUser) else { return false }
-        return Permissions.canDeletePost(authorId: author, currentUserId: currentUserId, role: role)
+        switch source {
+        case .family:
+            return Permissions.canDeletePost(authorId: author, currentUserId: currentUserId, role: role)
+        case .eventFeed:
+            // Only the sender: family admins may delete in family groups only.
+            return author == currentUserId
+        }
     }
 
     func authorName(for post: FeedPost) -> String {
@@ -61,12 +92,17 @@ final class FeedModel {
             isLoading = false
             hasLoadedOnce = true
         }
-        if let members = try? await repository.members(familyId: familyId) {
-            authorNames = Dictionary(members.map { ($0.userId.lowercasedString, $0.displayName) },
-                                     uniquingKeysWith: { a, _ in a })
-        }
-        if let id = await secure.syncFamily(familyId) {
-            groupId = id
+        switch source {
+        case .family(let familyId):
+            if let members = try? await repository.members(familyId: familyId) {
+                authorNames = Dictionary(members.map { ($0.userId.lowercasedString, $0.displayName) },
+                                         uniquingKeysWith: { a, _ in a })
+            }
+            if let id = await secure.syncFamily(familyId) {
+                groupId = id
+            }
+        case .eventFeed(let id, _):
+            _ = await secure.syncGroup(id)
         }
         await reloadFromStore()
         if let groupId, !posts.isEmpty {

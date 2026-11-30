@@ -104,6 +104,20 @@ struct Repository: Sendable {
             }
     }
 
+    /// Display names by lowercase user id: relatives, and people in a chat
+    /// or joint event with this person ("profiles: read people you share a
+    /// group with"). Unknown ids are left out.
+    func displayNames(userIds: [String]) async throws -> [String: String] {
+        let ids = Array(Set(userIds.map { $0.lowercased() })).sorted()
+        guard !ids.isEmpty else { return [:] }
+        let profiles: [Profile] = try await client.from("profiles")
+            .select("id, display_name")
+            .in("id", values: ids)
+            .execute()
+            .value
+        return Dictionary(profiles.map { ($0.id.lowercasedString, $0.displayName) }, uniquingKeysWith: { a, _ in a })
+    }
+
     // MARK: Events
 
     func upcomingEvents(familyId: UUID, from start: Date) async throws -> [FamilyEvent] {

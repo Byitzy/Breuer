@@ -38,6 +38,10 @@ enum SecureEvent: Sendable, Equatable {
     case statusChanged(SecureStatus)
     case postsChanged(groupId: String)
     case groupStateChanged(groupId: String, GroupState)
+    /// Chat messages or the chat title of a group changed.
+    case chatsChanged(groupId: String)
+    /// Keys of tracker entries arrived.
+    case termsKeysChanged
 }
 
 /// A photo ready to encrypt: JPEG data of the full image (at most 2048 px)
@@ -62,22 +66,23 @@ struct OwnDevice: Hashable, Sendable, Identifiable {
 }
 
 /// The client protocol for one signed-in person on this device: device
-/// setup, key packages, the family group (founding, reconciliation,
-/// receiving) and the encrypted feed. Every MLS state change is serialized by
-/// an internal lock and followed by saving the sealed state.
+/// setup, key packages, MLS groups of every kind (founding, reconciliation,
+/// receiving), the encrypted feeds, chats (SecureCore+Chats.swift) and the
+/// good-terms tracker (SecureCore+Terms.swift). Every MLS state change is
+/// serialized by an internal lock and followed by saving the sealed state.
 actor SecureCore {
     static let messagePageSize = 100
     static let maxPostAttempts = 3
 
     let userId: String
-    private let platform: DevicePlatform
+    let platform: DevicePlatform
     private let deviceLabel: String?
-    private let server: SecureServer
-    private let toolkit: CryptoToolkit
+    let server: SecureServer
+    let toolkit: CryptoToolkit
     private let vault: DeviceVault
-    /// The local store of decrypted posts (read by the feed).
-    let store: PostStore
-    private let clock: SecureClock
+    /// The local store of decrypted posts, chat messages and tracker keys.
+    let store: SecureStore
+    let clock: SecureClock
 
     private var engine: CryptoEngine?
     private(set) var status: SecureStatus = .notStarted
@@ -86,14 +91,16 @@ actor SecureCore {
     private var pendingCompletion: LinkCompletion?
     private var knownLists: [String: DeviceListValue] = [:]
     private var groupStates: [String: GroupState] = [:]
+    /// Kinds of the groups seen so far (`mls_groups.kind`).
+    private var groupKinds: [String: GroupKind] = [:]
     private var schedules: [String: ReconcileSchedule] = [:]
     private var reconcileInFlight: Set<String> = []
     /// Another person's published identity key differs from the one pinned.
     private(set) var identityWarning = false
-    private var listener: (@Sendable (SecureEvent) -> Void)?
+    private(set) var listener: (@Sendable (SecureEvent) -> Void)?
 
     init(userId: String, platform: DevicePlatform = .ios, deviceLabel: String?,
-         server: SecureServer, toolkit: CryptoToolkit, vault: DeviceVault, store: PostStore,
+         server: SecureServer, toolkit: CryptoToolkit, vault: DeviceVault, store: SecureStore,
          clock: SecureClock = SystemSecureClock()) {
         self.userId = userId.lowercased()
         self.platform = platform
@@ -138,7 +145,7 @@ actor SecureCore {
         }
     }
 
-    private func locked<T: Sendable>(_ body: () async throws -> T) async throws -> T {
+    func locked<T: Sendable>(_ body: () async throws -> T) async throws -> T {
         await acquire()
         defer { release() }
         return try await body()
@@ -146,14 +153,14 @@ actor SecureCore {
 
     // MARK: - State
 
-    private func requireEngine() throws -> CryptoEngine {
+    func requireEngine() throws -> CryptoEngine {
         guard let engine else { throw SecureError.notReady }
         return engine
     }
 
     /// Seals and saves the whole device state. Called after every operation
     /// that changes it.
-    private func persist() throws {
+    func persist() throws {
         let engine = try requireEngine()
         guard let key = try vault.stateKey(for: userId, create: true) else { throw SecureError.notReady }
         try vault.saveSealedState(engine.exportSealedState(stateKey: key), for: userId)
@@ -165,7 +172,7 @@ actor SecureCore {
         listener?(.statusChanged(new))
     }
 
-    private func setGroupState(_ groupId: String, _ state: GroupState) {
+    func setGroupState(_ groupId: String, _ state: GroupState) {
         guard groupStates[groupId] != state else { return }
         groupStates[groupId] = state
         listener?(.groupStateChanged(groupId: groupId, state))
@@ -302,7 +309,7 @@ actor SecureCore {
         try await locked {
             guard status == .needsRecoveryCode, let code = pendingRecoveryCode else { throw SecureError.notReady }
             let backupKey = try toolkit.backupKey(fromRecoveryCode: code)
-            let history = try await FeedHistory(posts: store.allPosts(), deleted: store.deletedIds()).encoded()
+            let history = try await localHistory().encoded()
             try await uploadBackup(history: history, backupKey: backupKey, replacingAnyExisting: true)
             try vault.setBackupKey(backupKey, for: userId)
             pendingRecoveryCode = nil
@@ -617,7 +624,7 @@ actor SecureCore {
         return Reconciliation.unauthorized(members, lists: known).isEmpty
     }
 
-    // MARK: - Family group (sections 2 to 4)
+    // MARK: - Groups (sections 2 to 4)
 
     /// Brings the family group up to date: welcomes, founding, catch-up,
     /// then reconciliation. Returns the group id.
@@ -627,6 +634,25 @@ actor SecureCore {
         guard let group = try await server.familyGroup(familyId: familyId.lowercased()) else {
             throw SecureError.groupUnavailable
         }
+        try await sync(group)
+        return group.id
+    }
+
+    /// The same for any group this person is in (chat, event feed or chat,
+    /// circle, pair): welcomes, founding (section 2 also applies to these),
+    /// catch-up, reconciliation.
+    @discardableResult
+    func syncGroup(id: String) async throws -> GroupState? {
+        guard status == .ready else { throw SecureError.notReady }
+        guard let group = try await server.group(id: id.lowercased()) else { throw SecureError.groupUnavailable }
+        try await sync(group)
+        return groupStates[group.id]
+    }
+
+    private func sync(_ group: GroupRecord) async throws {
+        groupKinds[group.id] = group.kind
+        // Web devices never take part in chats (section 6).
+        if platform == .web, group.kind.isChat { throw SecureError.groupUnavailable }
         try await locked {
             try await processWelcomesLocked()
             try await foundIfNeededLocked(group)
@@ -636,7 +662,27 @@ actor SecureCore {
             try? await reconcile(groupId: group.id, triggeredByChange: false, jitter: false)
         }
         try? await flushBackupIfNeeded()
-        return group.id
+    }
+
+    /// Every group this device is in (periodic pass).
+    func localGroupIds() -> [String] {
+        ((try? engine?.groupIds()) ?? []).compactMap(GroupIdCodec.groupId(from:))
+    }
+
+    /// The devices in this phone's copy of an MLS group (empty when it is
+    /// not in it).
+    func memberDevices(groupId: String) throws -> [MemberRef] {
+        let groupId = groupId.lowercased()
+        guard try hasActiveGroup(groupId) else { return [] }
+        return try requireEngine().groupMembers(try groupBytes(groupId)).map(\.ref)
+    }
+
+    /// The kind of a group, from the server the first time.
+    func kind(of groupId: String) async throws -> GroupKind {
+        if let known = groupKinds[groupId] { return known }
+        guard let record = try await server.group(id: groupId) else { throw SecureError.groupUnavailable }
+        groupKinds[groupId] = record.kind
+        return record.kind
     }
 
     /// Realtime: a welcome row for this device arrived.
@@ -655,12 +701,12 @@ actor SecureCore {
         try? await reconcile(groupId: groupId.lowercased(), triggeredByChange: true, jitter: true)
     }
 
-    private func groupBytes(_ groupId: String) throws -> Data {
+    func groupBytes(_ groupId: String) throws -> Data {
         guard let bytes = GroupIdCodec.bytes(for: groupId) else { throw SecureError.groupUnavailable }
         return bytes
     }
 
-    private func hasActiveGroup(_ groupId: String) throws -> Bool {
+    func hasActiveGroup(_ groupId: String) throws -> Bool {
         let engine = try requireEngine()
         let bytes = try groupBytes(groupId)
         guard try engine.groupIds().contains(bytes) else { return false }
@@ -743,10 +789,11 @@ actor SecureCore {
 
     /// Fetches and processes every message after the read position, in id
     /// order (section 4).
-    private func catchUpLocked(groupId: String, minEpoch explicitMinEpoch: UInt64? = nil) async throws {
+    func catchUpLocked(groupId: String, minEpoch explicitMinEpoch: UInt64? = nil) async throws {
         guard try hasActiveGroup(groupId) else { return }
         let engine = try requireEngine()
         let bytes = try groupBytes(groupId)
+        let kind = try await kind(of: groupId)
         var cursor = try await store.cursor(groupId: groupId)
         // Right after joining, only messages from the joining epoch on are ours.
         var minEpoch = explicitMinEpoch
@@ -754,20 +801,37 @@ actor SecureCore {
             minEpoch = try engine.groupEpoch(bytes)
         }
         var changedPosts = false
+        var changedChats = false
+        var changedKeys = false
         while true {
             let rows = try await server.messages(groupId: groupId, afterId: cursor, minEpoch: minEpoch,
                                                  limit: Self.messagePageSize)
-            var received: [FeedPost] = []
+            var posts: [FeedPost] = []
+            var chats: [ChatMessage] = []
+            var keys: [TermsKey] = []
             for row in rows {
-                if let post = try await handle(row, groupId: groupId, bytes: bytes) {
-                    received.append(post)
+                switch try await handle(row, groupId: groupId, bytes: bytes, kind: kind) {
+                case .post(let post)?: posts.append(post)
+                case .chat(let message)?: chats.append(message)
+                case .termsKey(let key)?: keys.append(key)
+                case nil: break
                 }
                 if try !engine.groupIds().contains(bytes) { break }
             }
-            if !received.isEmpty {
-                try await store.save(received)
-                try await store.setBackupDirty(true)
+            if !posts.isEmpty {
+                try await store.save(posts)
                 changedPosts = true
+            }
+            if !chats.isEmpty {
+                try await store.saveChatMessages(chats)
+                changedChats = true
+            }
+            if !keys.isEmpty {
+                try await store.saveTermsKeys(keys)
+                changedKeys = true
+            }
+            if !posts.isEmpty || !chats.isEmpty || !keys.isEmpty {
+                try await store.setBackupDirty(true)
             }
             try persist()
             if let last = rows.last?.id { cursor = last }
@@ -776,12 +840,21 @@ actor SecureCore {
             if rows.count < Self.messagePageSize || !stillMember { break }
         }
         if changedPosts { listener?(.postsChanged(groupId: groupId)) }
+        if changedChats { listener?(.chatsChanged(groupId: groupId)) }
+        if changedKeys { listener?(.termsKeysChanged) }
     }
 
-    private func handle(_ row: MessageRecord, groupId: String, bytes: Data) async throws -> FeedPost? {
+    /// What one application message turned out to be.
+    private enum Received {
+        case post(FeedPost)
+        case chat(ChatMessage)
+        case termsKey(TermsKey)
+    }
+
+    private func handle(_ row: MessageRecord, groupId: String, bytes: Data, kind: GroupKind) async throws -> Received? {
         let engine = try requireEngine()
         if row.kind == "application", row.senderDevice?.lowercased() == engine.deviceId {
-            return nil   // our own post, stored when sent
+            return nil   // our own message, stored when sent
         }
         let result: ProcessedValue
         do {
@@ -794,14 +867,32 @@ actor SecureCore {
         }
         switch result {
         case .application(let plaintext, let sender, _):
-            guard let payload = PostPayload.decode(plaintext) else { return nil }
             if let rowSender = row.senderUser?.lowercased(), rowSender != sender.userId { return nil }
-            let attachments = payload.attachments.filter { EncryptedMediaPath.belongs($0.path, to: groupId) }
-            let clean = PostPayload(id: payload.id, body: payload.body, attachments: attachments,
-                                    sentAt: payload.sentAt)
-            return FeedPost(messageId: row.id, groupId: groupId, senderUser: sender.userId,
-                            senderDevice: sender.deviceId, payload: clean, receivedAt: clock.now(),
-                            fromBackup: false)
+            // Each kind of group carries only its own kinds of message.
+            switch AppMessage.decode(plaintext) {
+            case .post(let payload)? where kind.carriesPosts:
+                let attachments = payload.attachments.filter { EncryptedMediaPath.belongs($0.path, to: groupId) }
+                let clean = PostPayload(id: payload.id, body: payload.body, attachments: attachments,
+                                        sentAt: payload.sentAt)
+                return .post(FeedPost(messageId: row.id, groupId: groupId, senderUser: sender.userId,
+                                      senderDevice: sender.deviceId, payload: clean, receivedAt: clock.now(),
+                                      fromBackup: false))
+            case .chat(let payload)? where kind.isChat:
+                var clean = payload
+                clean.attachments = payload.attachments.filter { EncryptedMediaPath.belongs($0.path, to: groupId) }
+                return .chat(ChatMessage(messageId: row.id, groupId: groupId, senderUser: sender.userId,
+                                         senderDevice: sender.deviceId, content: .message(clean),
+                                         receivedAt: clock.now(), fromBackup: false))
+            case .chatTitle(let payload)? where kind == .chat:
+                return .chat(ChatMessage(messageId: row.id, groupId: groupId, senderUser: sender.userId,
+                                         senderDevice: sender.deviceId, content: .title(payload.title),
+                                         receivedAt: clock.now(), fromBackup: false))
+            case .termsKey(let payload)? where kind.carriesTermsKeys:
+                return .termsKey(TermsKey(entryId: payload.entryId, key: payload.key, senderUser: sender.userId,
+                                          groupId: groupId, messageId: row.id, savedAt: clock.now()))
+            default:
+                return nil
+            }
         case .commit(_, _, let added, let removed, let selfRemoved, _):
             if selfRemoved {
                 try engine.deleteGroup(bytes)
@@ -835,6 +926,10 @@ actor SecureCore {
         let engine = try requireEngine()
         let bytes = try groupBytes(groupId)
         guard try hasActiveGroup(groupId) else { return }
+        // Catch up first, so "the epoch changed meanwhile" means during the
+        // wait below, not commits this phone simply had not read yet.
+        try await locked { try await catchUpLocked(groupId: groupId) }
+        guard try hasActiveGroup(groupId) else { return }
         let epochBefore = try engine.groupEpoch(bytes)
         if jitter {
             try await clock.sleep(seconds: clock.randomJitter())
@@ -855,8 +950,11 @@ actor SecureCore {
         let members = Set(try await server.groupMembers(groupId: groupId).map { $0.lowercased() })
         let groupMembers = try engine.groupMembers(bytes)
         let lists = try await loadLists(for: members.union(groupMembers.map(\.userId)))
+        let kind = try await kind(of: groupId)
         let active = Set(try await server.devices(userIds: members.sorted())
             .filter { !$0.isRevoked }
+            // Web devices are never added to chats (sections 6 and 7).
+            .filter { !(kind.isChat && $0.platform == DevicePlatform.web.rawValue) }
             .map { $0.id.lowercased() })
         let me = MemberRef(userId: userId, deviceId: engine.deviceId)
         let plan = Reconciliation.plan(members: members, lists: lists, activeDevices: active,
@@ -937,24 +1035,16 @@ actor SecureCore {
         guard status == .ready else { throw SecureError.notReady }
         if groupStates[groupId] == .unauthorizedMember { throw SecureError.unauthorizedMember }
 
-        var attachments: [PostPayload.Attachment] = []
         var uploaded: [String] = []
         do {
-            for image in images {
-                for (data, w, h, role) in [(image.full, image.width, image.height, nil as String?),
-                                           (image.thumbnail, image.thumbnailWidth, image.thumbnailHeight,
-                                            PostPayload.thumbRole)] {
-                    let encrypted = try toolkit.encryptAttachment(data)
-                    let path = EncryptedMediaPath.make(groupId: groupId)
-                    try await server.uploadMedia(path: path, data: encrypted.ciphertext)
-                    uploaded.append(path)
-                    attachments.append(.init(path: path, mime: "image/jpeg", width: w, height: h,
-                                             key: encrypted.keyBytes, role: role))
-                }
-            }
+            let attachments = try await encryptImages(images, groupId: groupId, uploaded: &uploaded)
             let payload = PostPayload(id: UUID().lowercasedString, body: body, attachments: attachments,
                                       sentAt: clock.now())
-            let post = try await locked { try await sendLocked(payload, groupId: groupId) }
+            let plaintext = try payload.encoded()
+            let messageId = try await locked { try await sendApplicationLocked(plaintext, groupId: groupId) }
+            let post = FeedPost(messageId: messageId, groupId: groupId, senderUser: userId,
+                                senderDevice: try requireEngine().deviceId, payload: payload,
+                                receivedAt: clock.now(), fromBackup: false)
             try await store.save([post])
             try await store.setBackupDirty(true)
             listener?(.postsChanged(groupId: groupId))
@@ -965,12 +1055,34 @@ actor SecureCore {
         }
     }
 
-    private func sendLocked(_ payload: PostPayload, groupId: String) async throws -> FeedPost {
+    /// Encrypts each photo and its thumbnail with fresh keys and uploads the
+    /// ciphertext to `encrypted-media/<group_id>/<uuid>` (sections 5 and 7).
+    /// Paths uploaded so far are appended to `uploaded`, for clean-up.
+    func encryptImages(_ images: [PreparedImage], groupId: String,
+                       uploaded: inout [String]) async throws -> [PostPayload.Attachment] {
+        var attachments: [PostPayload.Attachment] = []
+        for image in images {
+            for (data, w, h, role) in [(image.full, image.width, image.height, nil as String?),
+                                       (image.thumbnail, image.thumbnailWidth, image.thumbnailHeight,
+                                        PostPayload.thumbRole)] {
+                let encrypted = try toolkit.encryptAttachment(data)
+                let path = EncryptedMediaPath.make(groupId: groupId)
+                try await server.uploadMedia(path: path, data: encrypted.ciphertext)
+                uploaded.append(path)
+                attachments.append(.init(path: path, mime: "image/jpeg", width: w, height: h,
+                                         key: encrypted.keyBytes, role: role))
+            }
+        }
+        return attachments
+    }
+
+    /// Encrypts and posts one application message; on `epoch_conflict`
+    /// catches up and tries again. Returns the `mls_messages` id.
+    func sendApplicationLocked(_ plaintext: Data, groupId: String) async throws -> Int64 {
         guard try hasActiveGroup(groupId) else { throw SecureError.groupUnavailable }
         if groupStates[groupId] == .unauthorizedMember { throw SecureError.unauthorizedMember }
         let engine = try requireEngine()
         let bytes = try groupBytes(groupId)
-        let plaintext = try payload.encoded()
         for _ in 0..<Self.maxPostAttempts {
             let epoch = try engine.groupEpoch(bytes)
             let message = try engine.encryptMessage(bytes, plaintext: plaintext)
@@ -978,9 +1090,7 @@ actor SecureCore {
             do {
                 let posted = try await server.postMessage(groupId: groupId, epoch: epoch, kind: "application",
                                                           ciphertext: message, senderDevice: engine.deviceId)
-                return FeedPost(messageId: posted.id, groupId: groupId, senderUser: userId,
-                                senderDevice: engine.deviceId, payload: payload, receivedAt: clock.now(),
-                                fromBackup: false)
+                return posted.id
             } catch ServerFailure.epochConflict {
                 try await catchUpLocked(groupId: groupId)
                 guard try hasActiveGroup(groupId) else { throw SecureError.groupUnavailable }
@@ -1005,10 +1115,15 @@ actor SecureCore {
 
     /// Realtime: a message row disappeared.
     func messageDeleted(id: Int64) async throws {
-        guard let post = try await store.post(messageId: id) else { return }
-        try await store.markDeleted(messageIds: [id])
-        try await store.setBackupDirty(true)
-        listener?(.postsChanged(groupId: post.groupId))
+        if let post = try await store.post(messageId: id) {
+            try await store.markDeleted(messageIds: [id])
+            try await store.setBackupDirty(true)
+            listener?(.postsChanged(groupId: post.groupId))
+        } else if let message = try await store.chatMessage(messageId: id) {
+            try await store.markDeleted(messageIds: [id])
+            try await store.setBackupDirty(true)
+            listener?(.chatsChanged(groupId: message.groupId))
+        }
     }
 
     /// Drops loaded posts whose rows are gone (deleted while offline or
@@ -1037,7 +1152,7 @@ actor SecureCore {
         guard status == .ready, try await store.isBackupDirty(),
               let backupKey = try vault.backupKey(for: userId) else { return }
         try await locked {
-            let local = try await FeedHistory(posts: store.allPosts(), deleted: store.deletedIds())
+            let local = try await localHistory()
             try await uploadBackup(history: try local.encoded(), backupKey: backupKey, replacingAnyExisting: false)
             try await store.setBackupDirty(false)
         }
@@ -1067,7 +1182,13 @@ actor SecureCore {
         throw SecureError.conflict
     }
 
-    private func importHistory(_ data: Data) async throws {
+    /// Everything the backup holds, from the local store.
+    func localHistory() async throws -> FeedHistory {
+        try await FeedHistory(posts: store.allPosts(), chats: store.allChatMessages(),
+                              termsKeys: store.allTermsKeys(), deleted: store.deletedIds())
+    }
+
+    func importHistory(_ data: Data) async throws {
         guard let history = FeedHistory.decode(data) else { return }
         let deleted = Set(history.deleted)
         if !deleted.isEmpty { try await store.markDeleted(messageIds: Array(deleted)) }
@@ -1079,11 +1200,39 @@ actor SecureCore {
             try await store.save(fresh)
             for groupId in Set(fresh.map(\.groupId)) { listener?(.postsChanged(groupId: groupId)) }
         }
+        var freshChats: [ChatMessage] = []
+        for message in history.chatMessages(receivedAt: clock.now()) where !deleted.contains(message.messageId) {
+            if try await store.chatMessage(messageId: message.messageId) == nil { freshChats.append(message) }
+        }
+        if !freshChats.isEmpty {
+            try await store.saveChatMessages(freshChats)
+            for groupId in Set(freshChats.map(\.groupId)) { listener?(.chatsChanged(groupId: groupId)) }
+        }
+        var freshKeys: [TermsKey] = []
+        // Restored keys count as the oldest, so a key this phone already has
+        // for a newer version of the entry stays first.
+        for key in history.restoredTermsKeys(savedAt: Date(timeIntervalSince1970: 0)) {
+            let known = try await store.termsKeys(entryId: key.entryId)
+            if !known.contains(where: { $0.key == key.key }) { freshKeys.append(key) }
+        }
+        if !freshKeys.isEmpty {
+            try await store.saveTermsKeys(freshKeys)
+            listener?(.termsKeysChanged)
+        }
+    }
+
+    /// Reads the server's backup again (another of this person's devices may
+    /// have added keys of "only me" tracker entries).
+    func refreshFromBackup() async throws {
+        guard status == .ready, let backupKey = try vault.backupKey(for: userId),
+              let record = try await server.backup(),
+              let opened = try? toolkit.openBackup(backupKey: backupKey, blob: record.blob) else { return }
+        try await importHistory(opened.history)
     }
 
     // MARK: - Helpers
 
-    private func unixNow() -> UInt64 {
+    func unixNow() -> UInt64 {
         UInt64(max(0, clock.now().timeIntervalSince1970))
     }
 }

@@ -3118,6 +3118,2097 @@
           }
         }
       }
+    },
+    "tabs.chats": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chats"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שמועסן"
+          }
+        }
+      }
+    },
+    "tabs.events": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Events"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שמחות"
+          }
+        }
+      }
+    },
+    "chats.empty.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No chats yet"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נאך קיין שמועסן"
+          }
+        }
+      }
+    },
+    "chats.empty.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start a chat with someone from your family or from an event you joined. Only their phones can read it."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הייבט אן א שמועס מיט איינעם פון אייער משפחה אדער פון א שמחה וואס איר זענט צוגעשטאנען. נאר זייערע טעלעפאנען קענען עס לייענען."
+          }
+        }
+      }
+    },
+    "chats.new": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New chat"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נייער שמועס"
+          }
+        }
+      }
+    },
+    "chats.new.people": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Who"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מיט וועמען"
+          }
+        }
+      }
+    },
+    "chats.new.footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can chat with people you share a family or an event with. Chats are on phones only."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "איר קענט שמועסן מיט מענטשן מיט וועמען איר זענט אין איין משפחה אדער אין איין שמחה. שמועסן זענען נאר אויף טעלעפאנען."
+          }
+        }
+      }
+    },
+    "chats.new.groupName": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group name"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נאמען פון דער גרופע"
+          }
+        }
+      }
+    },
+    "chats.new.groupName.placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optional"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נישט נויטיג"
+          }
+        }
+      }
+    },
+    "chats.new.start": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אנהייבן"
+          }
+        }
+      }
+    },
+    "chats.noMessages": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No messages yet"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נאך קיין מעסעדזשעס"
+          }
+        }
+      }
+    },
+    "chats.photo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photo"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בילד"
+          }
+        }
+      }
+    },
+    "chats.unread %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld unread"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld נישט געלייענט"
+          }
+        }
+      }
+    },
+    "chats.youPrefix %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You: %@"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "איר: %@"
+          }
+        }
+      }
+    },
+    "chat.composer.placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Message"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מעסעדזש"
+          }
+        }
+      }
+    },
+    "chat.send": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שיקן"
+          }
+        }
+      }
+    },
+    "chat.copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קאפירן"
+          }
+        }
+      }
+    },
+    "chat.reply": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reply"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ענטפערן"
+          }
+        }
+      }
+    },
+    "chat.reply.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel reply"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נישט ענטפערן"
+          }
+        }
+      }
+    },
+    "chat.reply.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An earlier message"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "א פריערדיגע מעסעדזש"
+          }
+        }
+      }
+    },
+    "chat.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No messages yet. Say hello."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נאך קיין מעסעדזשעס. זאגט שלום."
+          }
+        }
+      }
+    },
+    "chat.loadEarlier": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show earlier messages"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ווייזן פריערדיגע מעסעדזשעס"
+          }
+        }
+      }
+    },
+    "chat.waiting.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Almost ready"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כמעט גרייט"
+          }
+        }
+      }
+    },
+    "chat.waiting.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This phone will join the chat as soon as another phone in it is online."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דער טעלעפאן וועט צוקומען צום שמועס ווי נאר אן אנדער טעלעפאן אין אים איז אנליין."
+          }
+        }
+      }
+    },
+    "chat.unauthorized.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A device its owner never approved was added. Sending is paused until it is removed."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "א מכשיר וואס זיין בעל הבית האט קיינמאל נישט באשטעטיגט איז צוגעלייגט געווארן. שיקן איז אפגעשטעלט ביז ער ווערט אראפגענומען."
+          }
+        }
+      }
+    },
+    "chat.details": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat details"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פרטים פונעם שמועס"
+          }
+        }
+      }
+    },
+    "chat.details.members": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "People"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מענטשן"
+          }
+        }
+      }
+    },
+    "chat.details.add": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add someone"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "צולייגן איינעם"
+          }
+        }
+      }
+    },
+    "chat.details.name": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group name"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נאמען פון דער גרופע"
+          }
+        }
+      }
+    },
+    "chat.details.name.placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New name"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נייער נאמען"
+          }
+        }
+      }
+    },
+    "chat.details.name.save": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save name"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "היטן נאמען"
+          }
+        }
+      }
+    },
+    "chat.details.name.footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Everyone in the chat sees the new name. The server never sees it."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יעדער אין שמועס זעט דעם נייעם נאמען. דער סערווער זעט אים קיינמאל נישט."
+          }
+        }
+      }
+    },
+    "chat.details.leave": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave chat"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ארויסגיין פונעם שמועס"
+          }
+        }
+      }
+    },
+    "chat.details.leave.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave this chat?"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ארויסגיין פון דעם שמועס?"
+          }
+        }
+      }
+    },
+    "chat.details.leave.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You won't get new messages. Messages already on this phone stay here."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "איר וועט נישט באקומען נייע מעסעדזשעס. מעסעדזשעס וואס זענען שוין אויף דעם טעלעפאן בלייבן דא."
+          }
+        }
+      }
+    },
+    "events.active": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אקטיוו"
+          }
+        }
+      }
+    },
+    "events.archived": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archived"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ארכיווירט"
+          }
+        }
+      }
+    },
+    "events.archived.readOnly": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This event is archived. You can read it but not change it."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "די שמחה איז ארכיווירט. איר קענט עס לייענען אבער נישט טוישן."
+          }
+        }
+      }
+    },
+    "events.empty.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No events yet"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נאך קיין שמחות"
+          }
+        }
+      }
+    },
+    "events.empty.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An admin can create an event, like a wedding, and link another family to it."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אן אדמיניסטראטאר קען מאכן א שמחה, ווי א חתונה, און פארבינדן אן אנדער משפחה דערצו."
+          }
+        }
+      }
+    },
+    "events.add": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add event"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "צולייגן א שמחה"
+          }
+        }
+      }
+    },
+    "events.new": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New event"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נייע שמחה"
+          }
+        }
+      }
+    },
+    "events.new.field": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Event name, for example a wedding"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נאמען פון דער שמחה, למשל א חתונה"
+          }
+        }
+      }
+    },
+    "events.new.footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After creating it, invite the other family from the People section."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נאכן מאכן, לאדנט איין די אנדערע משפחה פון דעם טייל מענטשן."
+          }
+        }
+      }
+    },
+    "events.new.create": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מאכן"
+          }
+        }
+      }
+    },
+    "events.link": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link with a code"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פארבינדן מיט א קאוד"
+          }
+        }
+      }
+    },
+    "events.link.field": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8-character code"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קאוד פון 8 אותיות"
+          }
+        }
+      }
+    },
+    "events.link.footer %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter the code the other family's admin gave you. It links %@ to their event."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שרייבט אריין דעם קאוד וואס דער אדמיניסטראטאר פון דער אנדערער משפחה האט אייך געגעבן. ער פארבינדט %@ צו זייער שמחה."
+          }
+        }
+      }
+    },
+    "events.link.accept": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פארבינדן"
+          }
+        }
+      }
+    },
+    "events.joined": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You joined"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "איר זענט צוגעשטאנען"
+          }
+        }
+      }
+    },
+    "events.otherFamily": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another family"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אן אנדער משפחה"
+          }
+        }
+      }
+    },
+    "events.section": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Section"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "טייל"
+          }
+        }
+      }
+    },
+    "events.schedule": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schedule"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סדר היום"
+          }
+        }
+      }
+    },
+    "events.feed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feed"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נייעס"
+          }
+        }
+      }
+    },
+    "events.chat": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שמועס"
+          }
+        }
+      }
+    },
+    "events.people": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "People"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מענטשן"
+          }
+        }
+      }
+    },
+    "events.join": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Join this event"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "צושטיין צו דער שמחה"
+          }
+        }
+      }
+    },
+    "events.leave": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave event"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ארויסגיין פון דער שמחה"
+          }
+        }
+      }
+    },
+    "events.leave.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave this event?"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ארויסגיין פון דער שמחה?"
+          }
+        }
+      }
+    },
+    "events.members": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "People in this event"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מענטשן אין דער שמחה"
+          }
+        }
+      }
+    },
+    "events.remove": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אראפנעמען"
+          }
+        }
+      }
+    },
+    "events.remove.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove this person from the event?"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אראפנעמען דעם מענטש פון דער שמחה?"
+          }
+        }
+      }
+    },
+    "events.archive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archive event"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ארכיווירן די שמחה"
+          }
+        }
+      }
+    },
+    "events.archive.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archive this event?"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ארכיווירן די שמחה?"
+          }
+        }
+      }
+    },
+    "events.archive.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Everyone can still read it, but nobody can post, chat or change the schedule. The families stay separate."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יעדער קען עס נאך אלץ לייענען, אבער קיינער קען נישט שרייבן, שמועסן אדער טוישן דעם סדר היום. די משפחות בלייבן באזונדער."
+          }
+        }
+      }
+    },
+    "events.invite": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invite another family"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "איינלאדענען אן אנדער משפחה"
+          }
+        }
+      }
+    },
+    "events.invite.footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Give this code to an admin of the other family. They enter it under Events, Link with a code."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "גיט דעם קאוד פאר אן אדמיניסטראטאר פון דער אנדערער משפחה. ער שרייבט עס אריין אונטער שמחות, פארבינדן מיט א קאוד."
+          }
+        }
+      }
+    },
+    "events.invite.expires": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The code works once, for 14 days."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דער קאוד ארבעט איין מאל, פאר 14 טעג."
+          }
+        }
+      }
+    },
+    "events.invite.shareMessage %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link your family to %@ in Breuer with this code: %@"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פארבינדט אייער משפחה צו %@ אין ברויער מיט דעם קאוד: %@"
+          }
+        }
+      }
+    },
+    "events.notJoined.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Join to see this"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שטייט צו כדי דאס צו זען"
+          }
+        }
+      }
+    },
+    "events.notJoined.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The event's feed and chat are encrypted for the people who joined."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "די נייעס און דער שמועס פון דער שמחה זענען פארשלאסן פאר די וואס זענען צוגעשטאנען."
+          }
+        }
+      }
+    },
+    "events.schedule.add": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add to schedule"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "צולייגן צום סדר היום"
+          }
+        }
+      }
+    },
+    "events.schedule.edit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "טוישן"
+          }
+        }
+      }
+    },
+    "events.schedule.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing on the schedule yet"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נאך גארנישט אויפן סדר היום"
+          }
+        }
+      }
+    },
+    "events.schedule.field.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What, for example Chuppah"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "וואס, למשל חופה"
+          }
+        }
+      }
+    },
+    "events.schedule.field.notes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notes"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "באמערקונגען"
+          }
+        }
+      }
+    },
+    "events.error.code": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That code isn't valid or has expired."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דער קאוד איז נישט גילטיג אדער שוין אויסגעגאנגען."
+          }
+        }
+      }
+    },
+    "events.error.alreadyLinked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your family is already linked to this event."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אייער משפחה איז שוין פארבונדן צו דער שמחה."
+          }
+        }
+      }
+    },
+    "events.error.archived": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This event is archived."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "די שמחה איז ארכיווירט."
+          }
+        }
+      }
+    },
+    "terms.section": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Good terms"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "גוטע באציאונגען"
+          }
+        }
+      }
+    },
+    "terms.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Who I'm on good terms with"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מיט וועמען איך בין גוט"
+          }
+        }
+      }
+    },
+    "terms.switch": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Good terms tracker"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "גוטע באציאונגען רשימה"
+          }
+        }
+      }
+    },
+    "terms.switch.footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A private list each person keeps of how they get along with relatives. Off unless you turn it on for this family."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "א פריוואטע רשימה וואס יעדער האלט ווי ער קומט אויס מיט קרובים. אויסגעלאשן סיידן איר צינדט עס אן פאר דער משפחה."
+          }
+        }
+      }
+    },
+    "terms.section.footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your notes are encrypted. You choose who can read each one."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אייערע באמערקונגען זענען פארשלאסן. איר קלייבט אויס ווער עס קען לייענען יעדע איינע."
+          }
+        }
+      }
+    },
+    "terms.intro": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep track of how you get along with relatives. Each note is encrypted, and you choose who can read it. Nobody is told when you write about them."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "האלט חשבון ווי איר קומט אויס מיט קרובים. יעדע באמערקונג איז פארשלאסן, און איר קלייבט אויס ווער עס קען עס לייענען. קיינער ווערט נישט געזאגט ווען איר שרייבט וועגן אים."
+          }
+        }
+      }
+    },
+    "terms.off": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An admin has turned the tracker off for this family."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אן אדמיניסטראטאר האט אויסגעלאשן די רשימה פאר דער משפחה."
+          }
+        }
+      }
+    },
+    "terms.mine": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "My entries"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מיינע אריינשרייבונגען"
+          }
+        }
+      }
+    },
+    "terms.mine.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You haven't written anything yet."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "איר האט נאך גארנישט געשריבן."
+          }
+        }
+      }
+    },
+    "terms.shared": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared with me"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מיט מיר געטיילט"
+          }
+        }
+      }
+    },
+    "terms.shared.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nobody has shared an entry with you."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קיינער האט נישט געטיילט קיין אריינשרייבונג מיט אייך."
+          }
+        }
+      }
+    },
+    "terms.shared.footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entries others chose to let you read."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אריינשרייבונגען וואס אנדערע האבן אייך געלאזט לייענען."
+          }
+        }
+      }
+    },
+    "terms.add": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add entry"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "צולייגן אן אריינשרייבונג"
+          }
+        }
+      }
+    },
+    "terms.edit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit entry"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "טוישן די אריינשרייבונג"
+          }
+        }
+      }
+    },
+    "terms.delete": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אויסמעקן"
+          }
+        }
+      }
+    },
+    "terms.delete.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this entry?"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אויסמעקן די אריינשרייבונג?"
+          }
+        }
+      }
+    },
+    "terms.row.about %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ about %2$@"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ וועגן %2$@"
+          }
+        }
+      }
+    },
+    "terms.row.since %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Since %@"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "זינט %@"
+          }
+        }
+      }
+    },
+    "terms.row.unreadable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not readable on this phone yet"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נאך נישט צו לייענען אויף דעם טעלעפאן"
+          }
+        }
+      }
+    },
+    "terms.status.great": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Great terms"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "זייער גוט"
+          }
+        }
+      }
+    },
+    "terms.status.fine": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fine"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "גוט"
+          }
+        }
+      }
+    },
+    "terms.status.cool": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cool"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קיל"
+          }
+        }
+      }
+    },
+    "terms.status.notTalking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not talking"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "רעדן נישט"
+          }
+        }
+      }
+    },
+    "terms.status.complicated": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It's complicated"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עס איז קאמפליצירט"
+          }
+        }
+      }
+    },
+    "terms.audience.self": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only me"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נאר איך"
+          }
+        }
+      }
+    },
+    "terms.audience.pair": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Me and them"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "איך און ער אדער זי"
+          }
+        }
+      }
+    },
+    "terms.audience.family": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whole family"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "די גאנצע משפחה"
+          }
+        }
+      }
+    },
+    "terms.audience.circle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "People I'm on good terms with"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "די מיט וועמען איך בין גוט"
+          }
+        }
+      }
+    },
+    "terms.audience.self.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only your own devices can read it."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נאר אייערע אייגענע מכשירים קענען עס לייענען."
+          }
+        }
+      }
+    },
+    "terms.audience.pair.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You and the person it is about can read it. The server knows the two of you share an entry, never what it says."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "איר און דער מענטש וועגן וועמען עס רעדט קענט עס לייענען. דער סערווער ווייסט אז איר צוויי טיילט אן אריינשרייבונג, קיינמאל נישט וואס עס שטייט."
+          }
+        }
+      }
+    },
+    "terms.audience.family.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Everyone in this family can read it."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יעדער אין דער משפחה קען עס לייענען."
+          }
+        }
+      }
+    },
+    "terms.audience.circle.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Everyone you marked as great terms or fine can read it. The list follows your entries."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יעדער וואס איר האט אנגעצייכנט ווי זייער גוט אדער גוט קען עס לייענען. די רשימה גייט נאך אייערע אריינשרייבונגען."
+          }
+        }
+      }
+    },
+    "terms.circle.warning": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Everyone on this list can see who else is on it, and so can the server. They still can't see your other entries."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יעדער אויף דער רשימה קען זען ווער נאך איז דערויף, און אזוי אויך דער סערווער. זיי קענען אבער נישט זען אייערע אנדערע אריינשרייבונגען."
+          }
+        }
+      }
+    },
+    "terms.form.person": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Person"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מענטש"
+          }
+        }
+      }
+    },
+    "terms.form.person.choose": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose someone"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קלייבט אויס איינעם"
+          }
+        }
+      }
+    },
+    "terms.form.status": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How things are"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ווי עס שטייט"
+          }
+        }
+      }
+    },
+    "terms.form.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "באמערקונג"
+          }
+        }
+      }
+    },
+    "terms.form.note.placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optional"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נישט נויטיג"
+          }
+        }
+      }
+    },
+    "terms.form.hasSince": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I know since when"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "איך ווייס זינט ווען"
+          }
+        }
+      }
+    },
+    "terms.form.since": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Since"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "זינט"
+          }
+        }
+      }
+    },
+    "terms.form.audience": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Who can read it"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ווער קען עס לייענען"
+          }
+        }
+      }
+    },
+    "terms.form.footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nobody is notified. The server never sees the person, the status or the note."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קיינער ווערט נישט געמעלדעט. דער סערווער זעט קיינמאל נישט דעם מענטש, ווי עס שטייט אדער די באמערקונג."
+          }
+        }
+      }
+    },
+    "terms.form.save": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "היטן"
+          }
+        }
+      }
+    },
+    "terms.error.subject": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose another member of this family."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קלייבט אויס אן אנדער מיטגליד פון דער משפחה."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

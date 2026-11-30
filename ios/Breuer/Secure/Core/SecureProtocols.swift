@@ -1,8 +1,9 @@
 import Foundation
 
-// The seams of the encrypted-feed core. Production implementations:
-// `BreuerCryptoEngine` (crypto core via UniFFI), `SupabaseSecureServer`,
-// `KeychainDeviceVault`, `SwiftDataPostStore`. Tests use fakes.
+// The seams of the encryption core. Production implementations:
+// `BreuerCryptoEngine` (crypto core via UniFFI), `SupabaseSecureServer` (also
+// `JointEventServer`), `KeychainDeviceVault`, `SwiftDataPostStore` (also the
+// chat and tracker-key stores of LocalStores.swift). Tests use fakes.
 
 /// One device's crypto state (crypto `CryptoDevice`).
 protocol CryptoEngine: AnyObject, Sendable {
@@ -104,6 +105,57 @@ protocol SecureServer: Sendable {
     func uploadMedia(path: String, data: Data) async throws
     func downloadMedia(path: String) async throws -> Data
     func removeMedia(paths: [String]) async throws
+
+    // Chats (section 7)
+    /// `create_chat(member_ids, is_direct)`; a direct chat with the same
+    /// person returns the existing one.
+    func createChat(memberIds: [String], isDirect: Bool) async throws -> (chatId: String, groupId: String)
+    func addChatMember(chatId: String, userId: String) async throws
+    func leaveChat(chatId: String) async throws
+    /// The chats this person is in, with members and group.
+    func chats() async throws -> [ChatRecord]
+
+    // Joint events (section 8)
+    /// The `event_feed` and `event_chat` groups of an event this person joined.
+    func eventGroups(eventId: String) async throws -> [GroupRecord]
+
+    // Good-terms tracker (section 9)
+    func termsTrackerEnabled(familyId: String) async throws -> Bool
+    func setTermsTracker(familyId: String, enabled: Bool) async throws
+    /// `create_pair_group(family_id, other_user)`; returns the group id.
+    func createPairGroup(familyId: String, otherUser: String) async throws -> String
+    /// `create_circle_group(family_id)`; returns the group id.
+    func createCircleGroup(familyId: String) async throws -> String
+    /// This person's circle group in the family, if it exists.
+    func circleGroup(familyId: String) async throws -> GroupRecord?
+    func setCircleMembers(groupId: String, userIds: [String]) async throws
+    /// The entries of the family this person may read (row-level security).
+    func termsEntries(familyId: String) async throws -> [TermsEntryRecord]
+    func insertTermsEntry(id: String, familyId: String, audience: TermsAudience, groupId: String?,
+                          ciphertext: Data) async throws
+    func updateTermsEntry(id: String, audience: TermsAudience, groupId: String?, ciphertext: Data) async throws
+    func deleteTermsEntry(id: String) async throws
+}
+
+/// The server-readable side of joint events (section 8): linking families,
+/// joining, the schedule. The encrypted feed and chat are MLS groups.
+protocol JointEventServer: Sendable {
+    /// Events this person is a member of or that a family of theirs is linked to.
+    func jointEvents() async throws -> [JointEventRecord]
+    func jointEventMembers(eventId: String) async throws -> [String]
+    /// `create_joint_event(fid, event_title)` (family admins); the creator joins.
+    func createJointEvent(familyId: String, title: String) async throws -> String
+    func createJointEventLink(eventId: String) async throws -> String
+    /// `accept_joint_event_link(code, fid)`; returns the event id.
+    func acceptJointEventLink(code: String, familyId: String) async throws -> String
+    func joinJointEvent(eventId: String) async throws
+    func leaveJointEvent(eventId: String) async throws
+    func removeJointEventMember(eventId: String, userId: String) async throws
+    func archiveJointEvent(eventId: String) async throws
+    func schedule(eventId: String) async throws -> [ScheduleItemRecord]
+    func addScheduleItem(eventId: String, _ item: ScheduleItemDraft) async throws
+    func updateScheduleItem(id: String, _ item: ScheduleItemDraft) async throws
+    func deleteScheduleItem(id: String) async throws
 }
 
 /// Where this device keeps its identity and secrets (Keychain + sealed file).

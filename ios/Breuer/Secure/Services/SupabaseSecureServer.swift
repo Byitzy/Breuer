@@ -1,8 +1,8 @@
 import Foundation
 import Supabase
 
-/// `SecureServer` on supabase-swift 2.55.6: the tables, RPCs and bucket of
-/// supabase/migrations/20261129000002_encryption.sql.
+/// `SecureServer` and `JointEventServer` on supabase-swift 2.55.6: the
+/// tables, RPCs and bucket of supabase/migrations/20261129000002_encryption.sql.
 ///
 /// `bytea` values go over PostgREST as `\x` hex text (`Bytea`); the default
 /// base64 encoding of `Data` would be stored as its ASCII bytes. Errors
@@ -113,6 +113,12 @@ struct SupabaseSecureServer: SecureServer {
     private struct GroupRow: Decodable {
         let id: UUID
         let epoch: Int64
+        let kind: String?
+
+        var record: GroupRecord {
+            GroupRecord(id: id.lowercasedString, epoch: UInt64(max(0, epoch)),
+                        kind: kind.flatMap(GroupKind.init(rawValue:)) ?? .family)
+        }
     }
 
     private struct MemberRow: Decodable {
@@ -344,25 +350,25 @@ struct SupabaseSecureServer: SecureServer {
     func familyGroup(familyId: String) async throws -> GroupRecord? {
         try await mapErrors {
             let rows: [GroupRow] = try await client.from("mls_groups")
-                .select("id, epoch")
+                .select("id, epoch, kind")
                 .eq("family_id", value: familyId)
                 .eq("kind", value: "family")
                 .limit(1)
                 .execute()
                 .value
-            return rows.first.map { GroupRecord(id: $0.id.lowercasedString, epoch: UInt64(max(0, $0.epoch))) }
+            return rows.first?.record
         }
     }
 
     func group(id: String) async throws -> GroupRecord? {
         try await mapErrors {
             let rows: [GroupRow] = try await client.from("mls_groups")
-                .select("id, epoch")
+                .select("id, epoch, kind")
                 .eq("id", value: id)
                 .limit(1)
                 .execute()
                 .value
-            return rows.first.map { GroupRecord(id: $0.id.lowercasedString, epoch: UInt64(max(0, $0.epoch))) }
+            return rows.first?.record
         }
     }
 
@@ -541,6 +547,289 @@ struct SupabaseSecureServer: SecureServer {
         _ = try await media.remove(paths: paths)
     }
 
+    // MARK: Chats (section 7)
+
+    private struct CreateChatParams: Encodable {
+        let memberIds: [String]
+        let isDirect: Bool
+        enum CodingKeys: String, CodingKey {
+            case memberIds = "member_ids"
+            case isDirect = "is_direct"
+        }
+    }
+
+    private struct CreatedChatRow: Decodable {
+        let chatId: UUID
+        let groupId: UUID
+        enum CodingKeys: String, CodingKey {
+            case chatId = "chat_id"
+            case groupId = "group_id"
+        }
+    }
+
+    private struct ChatMemberParams: Encodable {
+        let pChat: String
+        let pUser: String
+        enum CodingKeys: String, CodingKey {
+            case pChat = "p_chat"
+            case pUser = "p_user"
+        }
+    }
+
+    private struct LeaveChatParams: Encodable {
+        let pChat: String
+        enum CodingKeys: String, CodingKey { case pChat = "p_chat" }
+    }
+
+    private struct ChatRow: Decodable {
+        let id: UUID
+        let isDirect: Bool
+        let createdAt: Date
+        let chatMembers: [MemberRow]
+        let mlsGroups: [GroupRow]
+        enum CodingKeys: String, CodingKey {
+            case id
+            case isDirect = "is_direct"
+            case createdAt = "created_at"
+            case chatMembers = "chat_members"
+            case mlsGroups = "mls_groups"
+        }
+    }
+
+    func createChat(memberIds: [String], isDirect: Bool) async throws -> (chatId: String, groupId: String) {
+        try await mapErrors {
+            let rows: [CreatedChatRow] = try await client
+                .rpc("create_chat", params: CreateChatParams(memberIds: memberIds, isDirect: isDirect))
+                .execute()
+                .value
+            guard let row = rows.first else { throw URLError(.badServerResponse) }
+            return (row.chatId.lowercasedString, row.groupId.lowercasedString)
+        }
+    }
+
+    func addChatMember(chatId: String, userId: String) async throws {
+        try await mapErrors {
+            try await client.rpc("add_chat_member", params: ChatMemberParams(pChat: chatId, pUser: userId)).execute()
+        }
+    }
+
+    func leaveChat(chatId: String) async throws {
+        try await mapErrors {
+            try await client.rpc("leave_chat", params: LeaveChatParams(pChat: chatId)).execute()
+        }
+    }
+
+    func chats() async throws -> [ChatRecord] {
+        try await mapErrors {
+            // Row-level security returns only the caller's chats.
+            let rows: [ChatRow] = try await client.from("chats")
+                .select("id, is_direct, created_at, chat_members(user_id), mls_groups(id, epoch, kind)")
+                .execute()
+                .value
+            return rows.compactMap { row in
+                guard let group = row.mlsGroups.first(where: { $0.kind == GroupKind.chat.rawValue }) else { return nil }
+                return ChatRecord(id: row.id.lowercasedString, isDirect: row.isDirect,
+                                  groupId: group.id.lowercasedString,
+                                  memberIds: row.chatMembers.map(\.userId.lowercasedString), createdAt: row.createdAt)
+            }
+        }
+    }
+
+    // MARK: Groups of joint events (section 8)
+
+    func eventGroups(eventId: String) async throws -> [GroupRecord] {
+        try await mapErrors {
+            // Row-level security: only groups the caller is in.
+            let rows: [GroupRow] = try await client.from("mls_groups")
+                .select("id, epoch, kind")
+                .eq("joint_event_id", value: eventId)
+                .execute()
+                .value
+            return rows.map(\.record)
+        }
+    }
+
+    // MARK: Good-terms tracker (section 9)
+
+    private struct SettingsRow: Decodable {
+        let termsTrackerEnabled: Bool
+        enum CodingKeys: String, CodingKey { case termsTrackerEnabled = "terms_tracker_enabled" }
+    }
+
+    private struct TrackerParams: Encodable {
+        let fid: String
+        let enabled: Bool
+    }
+
+    private struct PairParams: Encodable {
+        let fid: String
+        let other: String
+    }
+
+    private struct FamilyParams: Encodable {
+        let fid: String
+    }
+
+    private struct CircleParams: Encodable {
+        let pGroup: String
+        let userIds: [String]
+        enum CodingKeys: String, CodingKey {
+            case pGroup = "p_group"
+            case userIds = "user_ids"
+        }
+    }
+
+    private struct TermsRow: Decodable {
+        let id: UUID
+        let authorId: UUID
+        let familyId: UUID
+        let audience: String
+        let groupId: UUID?
+        let ciphertext: Bytea
+        let updatedAt: Date
+        enum CodingKeys: String, CodingKey {
+            case id, audience, ciphertext
+            case authorId = "author_id"
+            case familyId = "family_id"
+            case groupId = "group_id"
+            case updatedAt = "updated_at"
+        }
+    }
+
+    /// Insert and update payload; `group_id` is always written (null for
+    /// "only me"), so changing the audience clears it.
+    private struct TermsWrite: Encodable {
+        let id: String?
+        let familyId: String?
+        let audience: String
+        let groupId: String?
+        let ciphertext: Bytea
+        enum CodingKeys: String, CodingKey {
+            case id, audience, ciphertext
+            case familyId = "family_id"
+            case groupId = "group_id"
+        }
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encodeIfPresent(id, forKey: .id)
+            try c.encodeIfPresent(familyId, forKey: .familyId)
+            try c.encode(audience, forKey: .audience)
+            if let groupId {
+                try c.encode(groupId, forKey: .groupId)
+            } else {
+                try c.encodeNil(forKey: .groupId)
+            }
+            try c.encode(ciphertext, forKey: .ciphertext)
+        }
+    }
+
+    func termsTrackerEnabled(familyId: String) async throws -> Bool {
+        try await mapErrors {
+            let rows: [SettingsRow] = try await client.from("family_settings")
+                .select("terms_tracker_enabled")
+                .eq("family_id", value: familyId)
+                .limit(1)
+                .execute()
+                .value
+            return rows.first?.termsTrackerEnabled ?? false
+        }
+    }
+
+    func setTermsTracker(familyId: String, enabled: Bool) async throws {
+        try await mapErrors {
+            try await client.rpc("set_terms_tracker", params: TrackerParams(fid: familyId, enabled: enabled)).execute()
+        }
+    }
+
+    func createPairGroup(familyId: String, otherUser: String) async throws -> String {
+        try await mapErrors {
+            let id: UUID = try await client
+                .rpc("create_pair_group", params: PairParams(fid: familyId, other: otherUser))
+                .execute()
+                .value
+            return id.lowercasedString
+        }
+    }
+
+    func createCircleGroup(familyId: String) async throws -> String {
+        try await mapErrors {
+            let id: UUID = try await client
+                .rpc("create_circle_group", params: FamilyParams(fid: familyId))
+                .execute()
+                .value
+            return id.lowercasedString
+        }
+    }
+
+    func circleGroup(familyId: String) async throws -> GroupRecord? {
+        try await mapErrors {
+            let me = try await client.auth.session.user.id
+            let rows: [GroupRow] = try await client.from("mls_groups")
+                .select("id, epoch, kind")
+                .eq("kind", value: GroupKind.circle.rawValue)
+                .eq("family_id", value: familyId)
+                .eq("owner_user_id", value: me)
+                .limit(1)
+                .execute()
+                .value
+            return rows.first?.record
+        }
+    }
+
+    func setCircleMembers(groupId: String, userIds: [String]) async throws {
+        try await mapErrors {
+            try await client.rpc("set_circle_members", params: CircleParams(pGroup: groupId, userIds: userIds)).execute()
+        }
+    }
+
+    func termsEntries(familyId: String) async throws -> [TermsEntryRecord] {
+        try await mapErrors {
+            let rows: [TermsRow] = try await client.from("terms_entries")
+                .select("id, author_id, family_id, audience, group_id, ciphertext, updated_at")
+                .eq("family_id", value: familyId)
+                .execute()
+                .value
+            return rows.compactMap { row in
+                guard let audience = TermsAudience(rawValue: row.audience) else { return nil }
+                return TermsEntryRecord(id: row.id.lowercasedString, authorId: row.authorId.lowercasedString,
+                                        familyId: row.familyId.lowercasedString, audience: audience,
+                                        groupId: row.groupId?.lowercasedString, ciphertext: row.ciphertext.data,
+                                        updatedAt: row.updatedAt)
+            }
+        }
+    }
+
+    func insertTermsEntry(id: String, familyId: String, audience: TermsAudience, groupId: String?,
+                          ciphertext: Data) async throws {
+        try await mapErrors {
+            try await client.from("terms_entries")
+                .insert(TermsWrite(id: id, familyId: familyId, audience: audience.rawValue, groupId: groupId,
+                                   ciphertext: Bytea(ciphertext)),
+                        returning: .minimal)
+                .execute()
+        }
+    }
+
+    func updateTermsEntry(id: String, audience: TermsAudience, groupId: String?, ciphertext: Data) async throws {
+        try await mapErrors {
+            try await client.from("terms_entries")
+                .update(TermsWrite(id: nil, familyId: nil, audience: audience.rawValue, groupId: groupId,
+                                   ciphertext: Bytea(ciphertext)),
+                        returning: .minimal)
+                .eq("id", value: id)
+                .execute()
+        }
+    }
+
+    func deleteTermsEntry(id: String) async throws {
+        try await mapErrors {
+            try await client.from("terms_entries")
+                .delete(returning: .minimal)
+                .eq("id", value: id)
+                .execute()
+        }
+    }
+
     // MARK: Errors
 
     @discardableResult
@@ -553,5 +842,199 @@ struct SupabaseSecureServer: SecureServer {
             }
             throw error
         }
+    }
+}
+
+// MARK: - Joint events (section 8)
+
+extension SupabaseSecureServer: JointEventServer {
+    private struct EventRow: Decodable {
+        struct Link: Decodable {
+            let familyId: UUID
+            enum CodingKeys: String, CodingKey { case familyId = "family_id" }
+        }
+        let id: UUID
+        let title: String
+        let status: String
+        let createdByFamily: UUID?
+        let createdAt: Date
+        let jointEventFamilies: [Link]
+        enum CodingKeys: String, CodingKey {
+            case id, title, status
+            case createdByFamily = "created_by_family"
+            case createdAt = "created_at"
+            case jointEventFamilies = "joint_event_families"
+        }
+    }
+
+    private struct EventMemberRow: Decodable {
+        let userId: UUID
+        enum CodingKeys: String, CodingKey { case userId = "user_id" }
+    }
+
+    private struct CreateEventParams: Encodable {
+        let fid: String
+        let eventTitle: String
+        enum CodingKeys: String, CodingKey {
+            case fid
+            case eventTitle = "event_title"
+        }
+    }
+
+    private struct EventParams: Encodable {
+        let eid: String
+    }
+
+    private struct RemoveParams: Encodable {
+        let eid: String
+        let member: String
+    }
+
+    private struct AcceptParams: Encodable {
+        let linkCode: String
+        let fid: String
+        enum CodingKeys: String, CodingKey {
+            case fid
+            case linkCode = "link_code"
+        }
+    }
+
+    private struct ScheduleRow: Decodable {
+        let id: UUID
+        let eventId: UUID
+        let title: String
+        let startsAt: Date
+        let endsAt: Date?
+        let location: String
+        let notes: String
+        let createdBy: UUID?
+        enum CodingKeys: String, CodingKey {
+            case id, title, location, notes
+            case eventId = "event_id"
+            case startsAt = "starts_at"
+            case endsAt = "ends_at"
+            case createdBy = "created_by"
+        }
+    }
+
+    /// `ends_at` is always written (null clears it).
+    private struct ScheduleWrite: Encodable {
+        let eventId: String?
+        let item: ScheduleItemDraft
+        enum CodingKeys: String, CodingKey {
+            case title, location, notes
+            case eventId = "event_id"
+            case startsAt = "starts_at"
+            case endsAt = "ends_at"
+        }
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encodeIfPresent(eventId, forKey: .eventId)
+            try c.encode(item.title, forKey: .title)
+            try c.encode(item.startsAt, forKey: .startsAt)
+            if let end = item.endsAt {
+                try c.encode(end, forKey: .endsAt)
+            } else {
+                try c.encodeNil(forKey: .endsAt)
+            }
+            try c.encode(item.location, forKey: .location)
+            try c.encode(item.notes, forKey: .notes)
+        }
+    }
+
+    func jointEvents() async throws -> [JointEventRecord] {
+        let rows: [EventRow] = try await client.from("joint_events")
+            .select("id, title, status, created_by_family, created_at, joint_event_families(family_id)")
+            .order("created_at", ascending: false)
+            .execute()
+            .value
+        return rows.map {
+            JointEventRecord(id: $0.id.lowercasedString, title: $0.title,
+                             status: JointEventStatus(rawValue: $0.status) ?? .active,
+                             createdByFamily: $0.createdByFamily?.lowercasedString, createdAt: $0.createdAt,
+                             familyIds: $0.jointEventFamilies.map(\.familyId.lowercasedString).sorted())
+        }
+    }
+
+    func jointEventMembers(eventId: String) async throws -> [String] {
+        let rows: [EventMemberRow] = try await client.from("joint_event_members")
+            .select("user_id")
+            .eq("event_id", value: eventId)
+            .execute()
+            .value
+        return rows.map(\.userId.lowercasedString)
+    }
+
+    func createJointEvent(familyId: String, title: String) async throws -> String {
+        let id: UUID = try await client
+            .rpc("create_joint_event", params: CreateEventParams(fid: familyId, eventTitle: title))
+            .execute()
+            .value
+        return id.lowercasedString
+    }
+
+    func createJointEventLink(eventId: String) async throws -> String {
+        try await client
+            .rpc("create_joint_event_link", params: EventParams(eid: eventId))
+            .execute()
+            .value
+    }
+
+    func acceptJointEventLink(code: String, familyId: String) async throws -> String {
+        let id: UUID = try await client
+            .rpc("accept_joint_event_link", params: AcceptParams(linkCode: code, fid: familyId))
+            .execute()
+            .value
+        return id.lowercasedString
+    }
+
+    func joinJointEvent(eventId: String) async throws {
+        try await client.rpc("join_joint_event", params: EventParams(eid: eventId)).execute()
+    }
+
+    func leaveJointEvent(eventId: String) async throws {
+        try await client.rpc("leave_joint_event", params: EventParams(eid: eventId)).execute()
+    }
+
+    func removeJointEventMember(eventId: String, userId: String) async throws {
+        try await client.rpc("remove_joint_event_member", params: RemoveParams(eid: eventId, member: userId)).execute()
+    }
+
+    func archiveJointEvent(eventId: String) async throws {
+        try await client.rpc("archive_joint_event", params: EventParams(eid: eventId)).execute()
+    }
+
+    func schedule(eventId: String) async throws -> [ScheduleItemRecord] {
+        let rows: [ScheduleRow] = try await client.from("joint_event_schedule")
+            .select("id, event_id, title, starts_at, ends_at, location, notes, created_by")
+            .eq("event_id", value: eventId)
+            .order("starts_at", ascending: true)
+            .execute()
+            .value
+        return rows.map {
+            ScheduleItemRecord(id: $0.id.lowercasedString, eventId: $0.eventId.lowercasedString, title: $0.title,
+                               startsAt: $0.startsAt, endsAt: $0.endsAt, location: $0.location, notes: $0.notes,
+                               createdBy: $0.createdBy?.lowercasedString)
+        }
+    }
+
+    func addScheduleItem(eventId: String, _ item: ScheduleItemDraft) async throws {
+        try await client.from("joint_event_schedule")
+            .insert(ScheduleWrite(eventId: eventId, item: item), returning: .minimal)
+            .execute()
+    }
+
+    func updateScheduleItem(id: String, _ item: ScheduleItemDraft) async throws {
+        try await client.from("joint_event_schedule")
+            .update(ScheduleWrite(eventId: nil, item: item), returning: .minimal)
+            .eq("id", value: id)
+            .execute()
+    }
+
+    func deleteScheduleItem(id: String) async throws {
+        try await client.from("joint_event_schedule")
+            .delete(returning: .minimal)
+            .eq("id", value: id)
+            .execute()
     }
 }

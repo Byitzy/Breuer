@@ -73,6 +73,33 @@ struct FamilyView: View {
                 .disabled(!canSaveName)
             }
 
+            if let secure = app.secure, secure.phase == .ready, let enabled = model.trackerEnabled,
+               enabled || model.canChangeTracker {
+                Section {
+                    if model.canChangeTracker {
+                        Toggle(isOn: Binding(
+                            get: { enabled },
+                            set: { on in Task { await model.setTracker(on, secure: secure) } }
+                        )) {
+                            Label("terms.switch", systemImage: "heart.text.square")
+                        }
+                        .disabled(model.isChangingTracker)
+                    }
+                    if enabled, let userId = app.userId {
+                        NavigationLink {
+                            TermsView(model: TermsModel(repository: app.repository, secure: secure,
+                                                        familyId: model.familyId, me: userId, role: model.role))
+                        } label: {
+                            Label("terms.title", systemImage: "heart.circle")
+                        }
+                    }
+                } header: {
+                    Text("terms.section")
+                } footer: {
+                    Text(model.canChangeTracker ? LocalizedStringKey("terms.switch.footer") : LocalizedStringKey("terms.section.footer"))
+                }
+            }
+
             if let secure = app.secure {
                 Section {
                     NavigationLink {
@@ -125,8 +152,14 @@ struct FamilyView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(Theme.background.ignoresSafeArea())
-        .refreshable { await model.refresh() }
-        .task { await model.refresh() }
+        .refreshable {
+            await model.refresh()
+            await model.loadTracker(secure: app.secure)
+        }
+        .task {
+            await model.refresh()
+            await model.loadTracker(secure: app.secure)
+        }
         .onAppear {
             guard !didPrefillName else { return }
             didPrefillName = true

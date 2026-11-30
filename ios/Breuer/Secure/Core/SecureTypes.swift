@@ -182,9 +182,27 @@ struct BackupRecord: Hashable, Sendable {
     let blob: Data
 }
 
+/// `mls_groups.kind`.
+enum GroupKind: String, Hashable, Sendable, Codable {
+    case family
+    case chat
+    case eventFeed = "event_feed"
+    case eventChat = "event_chat"
+    case circle
+    case pair
+
+    /// Phones only: web devices are never added (section 7).
+    var isChat: Bool { self == .chat || self == .eventChat }
+    /// Feed posts (sections 5 and 8).
+    var carriesPosts: Bool { self == .family || self == .eventFeed }
+    /// `terms_key` messages (section 9): the audience groups of tracker entries.
+    var carriesTermsKeys: Bool { self == .family || self == .pair || self == .circle }
+}
+
 struct GroupRecord: Hashable, Sendable {
     let id: String
     let epoch: UInt64
+    var kind: GroupKind = .family
 }
 
 struct MessageRecord: Hashable, Sendable {
@@ -226,4 +244,88 @@ enum ServerFailure: Error, Sendable, Equatable {
     case noKeyPackage
     /// The device row is revoked or missing.
     case deviceRevoked
+}
+
+// MARK: - Chats, joint events and the tracker (sections 7 to 9)
+
+/// A row of `chats` with its members and MLS group.
+struct ChatRecord: Hashable, Sendable, Identifiable {
+    let id: String
+    let isDirect: Bool
+    let groupId: String
+    let memberIds: [String]
+    let createdAt: Date
+
+    init(id: String, isDirect: Bool, groupId: String, memberIds: [String], createdAt: Date) {
+        self.id = id.lowercased()
+        self.isDirect = isDirect
+        self.groupId = groupId.lowercased()
+        self.memberIds = memberIds.map { $0.lowercased() }.sorted()
+        self.createdAt = createdAt
+    }
+}
+
+/// `joint_events.status`.
+enum JointEventStatus: String, Hashable, Sendable, Codable {
+    case active
+    case archived
+}
+
+/// A row of `joint_events` with the families linked to it.
+struct JointEventRecord: Hashable, Sendable, Identifiable {
+    let id: String
+    let title: String
+    let status: JointEventStatus
+    let createdByFamily: String?
+    let createdAt: Date
+    let familyIds: [String]
+
+    var isArchived: Bool { status == .archived }
+}
+
+/// A row of `joint_event_schedule` (server-readable, like the calendar).
+struct ScheduleItemRecord: Hashable, Sendable, Identifiable {
+    let id: String
+    let eventId: String
+    let title: String
+    let startsAt: Date
+    let endsAt: Date?
+    let location: String
+    let notes: String
+    let createdBy: String?
+}
+
+/// Insert or update payload for a schedule item.
+struct ScheduleItemDraft: Hashable, Sendable {
+    var title: String
+    var startsAt: Date
+    var endsAt: Date?
+    var location: String
+    var notes: String
+}
+
+/// `terms_entries.audience`.
+enum TermsAudience: String, Hashable, Sendable, Codable, CaseIterable, Identifiable {
+    /// Only me: no group; the key lives in the author's backup.
+    case onlyMe = "self"
+    /// Me and them: a pair group of the author and the subject.
+    case pair
+    /// Whole family: the family group.
+    case family
+    /// People I'm on good terms with: the author's circle group.
+    case circle
+
+    var id: String { rawValue }
+}
+
+/// A row of `terms_entries`: everything but the ciphertext is metadata the
+/// server can see.
+struct TermsEntryRecord: Hashable, Sendable, Identifiable {
+    let id: String
+    let authorId: String
+    let familyId: String
+    let audience: TermsAudience
+    let groupId: String?
+    let ciphertext: Data
+    let updatedAt: Date
 }

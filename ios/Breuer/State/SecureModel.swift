@@ -4,7 +4,8 @@ import Supabase
 import UIKit
 
 /// Main-actor face of `SecureCore` for the views: device setup status, the
-/// recovery code, linking, devices, and live updates of the family group.
+/// recovery code, linking, devices, and live updates of every group (family
+/// feeds, chats, joint events, tracker audiences).
 @MainActor
 @Observable
 final class SecureModel {
@@ -21,6 +22,13 @@ final class SecureModel {
     /// Bumped when the posts of a group change, so feeds reload.
     private(set) var postsRevision: [String: Int] = [:]
     private(set) var groupStates: [String: GroupState] = [:]
+    /// Bumped when a chat's messages or title change.
+    private(set) var chatsRevision: [String: Int] = [:]
+    /// Bumped on any chat change or when this person joins or leaves a group
+    /// (the Chats list reloads).
+    private(set) var chatListRevision = 0
+    /// Bumped when keys of tracker entries arrive.
+    private(set) var termsRevision = 0
     /// Another person's identity key changed since it was pinned.
     private(set) var identityWarning = false
     var errorMessage: String?
@@ -44,8 +52,8 @@ final class SecureModel {
         )
     }
 
-    /// The local store of decrypted posts.
-    var store: PostStore { core.store }
+    /// The local store of decrypted posts, chat messages and tracker keys.
+    var store: SecureStore { core.store }
 
     // MARK: Start
 
@@ -75,6 +83,11 @@ final class SecureModel {
             postsRevision[groupId, default: 0] += 1
         case .groupStateChanged(let groupId, let state):
             groupStates[groupId] = state
+        case .chatsChanged(let groupId):
+            chatsRevision[groupId, default: 0] += 1
+            chatListRevision += 1
+        case .termsKeysChanged:
+            termsRevision += 1
         }
     }
 
@@ -162,6 +175,108 @@ final class SecureModel {
         }
     }
 
+    /// Brings any group up to date (chat, event feed or chat, circle, pair).
+    func syncGroup(_ groupId: String) async -> GroupState? {
+        do {
+            let state = try await core.syncGroup(id: groupId)
+            identityWarning = await core.identityWarning
+            return state
+        } catch {
+            errorMessage = SecureErrorText.message(for: error)
+            return nil
+        }
+    }
+
+    /// Long-running while signed in and set up: Realtime inserts and deletes
+    /// of `mls_messages` in every group this person is in (row-level security
+    /// filters them), welcomes for this device, and changes to group
+    /// membership; plus the once-a-minute pass over every local group.
+    func listenEverywhere(familyIds: [UUID] = []) async {
+        guard phase == .ready, let deviceId = await core.deviceId else { return }
+        let core = core
+        let me = userId.lowercasedString
+        let channel = client.channel("e2ee-all-\(deviceId)")
+        let inserts = channel.postgresChange(InsertAction.self, schema: "public", table: "mls_messages")
+        let deletes = channel.postgresChange(DeleteAction.self, schema: "public", table: "mls_messages")
+        let welcomes = channel.postgresChange(InsertAction.self, schema: "public", table: "mls_welcomes",
+                                              filter: .eq("recipient_device", value: deviceId))
+        let joined = channel.postgresChange(InsertAction.self, schema: "public", table: "group_members")
+        let left = channel.postgresChange(DeleteAction.self, schema: "public", table: "group_members")
+        do {
+            try await channel.subscribeWithError()
+        } catch {
+            await client.removeChannel(channel)
+            return
+        }
+        try? await core.welcomeArrived()
+
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                for await insertion in inserts {
+                    if let groupId = insertion.record["group_id"]?.stringValue {
+                        try? await core.messageArrived(groupId: groupId)
+                    }
+                }
+            }
+            group.addTask {
+                for await deletion in deletes {
+                    if let id = deletion.oldRecord["id"]?.intValue {
+                        try? await core.messageDeleted(id: Int64(id))
+                    }
+                }
+            }
+            group.addTask {
+                for await _ in welcomes {
+                    try? await core.welcomeArrived()
+                    await MainActor.run { self.chatListRevision += 1 }
+                }
+            }
+            group.addTask {
+                for await change in joined {
+                    let groupId = change.record["group_id"]?.stringValue
+                    if change.record["user_id"]?.stringValue?.lowercased() == me {
+                        await MainActor.run { self.chatListRevision += 1 }
+                    }
+                    if let groupId { await core.membershipMayHaveChanged(groupId: groupId) }
+                }
+            }
+            group.addTask {
+                for await change in left {
+                    if let groupId = change.oldRecord["group_id"]?.stringValue {
+                        await core.membershipMayHaveChanged(groupId: groupId)
+                    }
+                    await MainActor.run { self.chatListRevision += 1 }
+                }
+            }
+            let families = familyIds.map(\.lowercasedString)
+            group.addTask {
+                // Tracker keys follow audience changes (every 10 minutes).
+                await core.maintainTerms(familyIds: families)
+                var tick = 0
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: UInt64(ReconcileSchedule.minimumInterval * 1_000_000_000))
+                    if Task.isCancelled { break }
+                    tick += 1
+                    if tick % 10 == 0 { await core.maintainTerms(familyIds: families) }
+                }
+            }
+            group.addTask {
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: UInt64(ReconcileSchedule.minimumInterval * 1_000_000_000))
+                    if Task.isCancelled { break }
+                    try? await core.welcomeArrived()
+                    for groupId in await core.localGroupIds() {
+                        try? await core.reconcile(groupId: groupId, triggeredByChange: false, jitter: true)
+                    }
+                    try? await core.ensureKeyPackages()
+                    try? await core.flushBackupIfNeeded()
+                }
+            }
+            await group.waitForAll()
+        }
+        await client.removeChannel(channel)
+    }
+
     /// Long-running while the feed is on screen: Realtime inserts and deletes
     /// of `mls_messages` in the group and welcomes for this device, plus a
     /// once-a-minute pass (membership, key packages, backup).
@@ -240,6 +355,11 @@ enum SecureErrorText {
             case .unauthorizedMember: return String(localized: "secure.error.unauthorizedMember")
             case .cannotRemoveThisDevice: return String(localized: "secure.error.cannotRemoveThisDevice")
             case .conflict: return String(localized: "secure.error.conflict")
+            }
+        case let error as TermsError:
+            switch error {
+            case .invalidSubject: return String(localized: "terms.error.subject")
+            case .notAuthor: return String(localized: "error.notAllowed")
             }
         case is CryptoFailure:
             return String(localized: "secure.error.crypto")
