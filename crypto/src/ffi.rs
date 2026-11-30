@@ -315,6 +315,12 @@ impl CryptoDevice {
         self.lock()?.generate_key_packages(count)
     }
 
+    /// One last-resort KeyPackage: reusable for several Welcomes, handed
+    /// out by the server only when the one-time packages have run out.
+    pub fn generate_last_resort_key_package(&self) -> Result<Vec<u8>> {
+        self.lock()?.generate_last_resort_key_package()
+    }
+
     // Identity
 
     /// First device only: creates the identity key; returns its public key.
@@ -392,6 +398,12 @@ impl CryptoDevice {
     ) -> Result<CommitBundle> {
         let devices: Vec<device::MemberId> = devices.into_iter().map(Into::into).collect();
         Ok(self.lock()?.remove_devices(&group_id, &devices)?.into())
+    }
+
+    /// Pending commit refreshing only this device's leaf (claims a new
+    /// group at epoch 0). Merge or clear it like any other commit.
+    pub fn self_update(&self, group_id: Vec<u8>) -> Result<CommitBundle> {
+        Ok(self.lock()?.self_update(&group_id)?.into())
     }
 
     pub fn has_pending_commit(&self, group_id: Vec<u8>) -> Result<bool> {
@@ -607,6 +619,27 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert!(!bob2.is_group_active(gid.clone()).unwrap());
+    }
+
+    #[test]
+    fn self_update_and_last_resort() {
+        let alice = CryptoDevice::new("alice".into(), "phone".into()).unwrap();
+        let bob = CryptoDevice::new("bob".into(), "phone".into()).unwrap();
+        let lr = bob.generate_last_resort_key_package().unwrap();
+        for gid in [b"one".to_vec(), b"two".to_vec()] {
+            alice.create_group(gid.clone()).unwrap();
+            let claim = alice.self_update(gid.clone()).unwrap();
+            assert_eq!((claim.epoch, claim.new_epoch), (0, 1));
+            assert!(claim.welcome.is_none());
+            assert!(alice.has_pending_commit(gid.clone()).unwrap());
+            assert_eq!(alice.merge_pending_commit(gid.clone()).unwrap(), 1);
+            let add = alice.add_devices(gid.clone(), vec![lr.clone()]).unwrap();
+            alice.merge_pending_commit(gid.clone()).unwrap();
+            let joined = bob.join_group(add.welcome.unwrap()).unwrap();
+            assert_eq!(joined.group_id, gid);
+            assert_eq!(joined.epoch, 2);
+        }
+        assert_eq!(bob.group_ids().unwrap().len(), 2);
     }
 
     #[test]

@@ -620,3 +620,172 @@ fn attachments_travel_inside_group_messages() {
     let key = AttachmentKey::from_bytes(&plain).unwrap();
     assert_eq!(decrypt_attachment(&uploaded, &key).unwrap(), photo);
 }
+
+#[test]
+fn founder_self_update_claims_group_at_epoch_zero() {
+    let mut alice = device("alice", "phone");
+    let mut bob = device("bob", "phone");
+    let mut server = Server::new();
+
+    alice.create_group(FAMILY).unwrap();
+    assert_eq!(alice.group_epoch(FAMILY).unwrap(), 0);
+    let claim = alice.self_update(FAMILY).unwrap();
+    assert_eq!((claim.epoch, claim.new_epoch), (0, 1));
+    assert!(claim.welcome.is_none());
+    assert!(alice.has_pending_commit(FAMILY).unwrap());
+    assert_eq!(
+        alice.self_update(FAMILY).unwrap_err(),
+        CryptoError::PendingCommit
+    );
+    assert!(server.post_commit(&claim));
+    assert_eq!(alice.merge_pending_commit(FAMILY).unwrap(), 1);
+    assert_eq!(alice.group_epoch(FAMILY).unwrap(), 1);
+    assert_eq!(alice.group_members(FAMILY).unwrap().len(), 1);
+
+    // Bob joins; a later self-update by Alice is an ordinary commit for him.
+    let add = alice.add_devices(FAMILY, &[kp(&bob)]).unwrap();
+    assert!(server.post_commit(&add));
+    alice.merge_pending_commit(FAMILY).unwrap();
+    bob.join_group(add.welcome.as_ref().unwrap()).unwrap();
+    let key_before = alice.group_members(FAMILY).unwrap();
+
+    let update = alice.self_update(FAMILY).unwrap();
+    assert!(server.post_commit(&update));
+    assert_eq!(alice.merge_pending_commit(FAMILY).unwrap(), 3);
+    match bob.process_message(FAMILY, &update.commit).unwrap() {
+        ProcessedMessage::CommitApplied {
+            committer,
+            new_epoch,
+            added,
+            removed,
+            self_removed,
+            discarded_own_pending_commit,
+        } => {
+            assert_eq!(committer, who("alice", "phone"));
+            assert_eq!(new_epoch, 3);
+            assert!(added.is_empty() && removed.is_empty());
+            assert!(!self_removed && !discarded_own_pending_commit);
+        }
+        other => panic!("{other:?}"),
+    }
+    // Same credential and signature key after the update.
+    assert_eq!(alice.group_members(FAMILY).unwrap(), key_before);
+    assert_eq!(bob.group_members(FAMILY).unwrap(), key_before);
+    send_and_check(&mut alice, &mut [&mut bob], "after the update");
+    send_and_check(&mut bob, &mut [&mut alice], "reply");
+
+    // Bob also refreshes his leaf; the echo of Alice's commit is stale.
+    let bob_update = bob.self_update(FAMILY).unwrap();
+    assert!(server.post_commit(&bob_update));
+    bob.merge_pending_commit(FAMILY).unwrap();
+    alice.process_message(FAMILY, &bob_update.commit).unwrap();
+    assert_eq!(
+        alice.process_message(FAMILY, &update.commit).unwrap(),
+        ProcessedMessage::StaleCommit { epoch: 2 }
+    );
+    send_and_check(&mut alice, &mut [&mut bob], "epoch 4");
+}
+
+#[test]
+fn two_founders_race_one_wins_other_joins_by_welcome() {
+    let mut alice = device("alice", "phone");
+    let mut bob = device("bob", "phone");
+    let mut server = Server::new();
+
+    // Both see epoch 0 and no local group, so both try to found it.
+    alice.create_group(FAMILY).unwrap();
+    bob.create_group(FAMILY).unwrap();
+    let alice_claim = alice.self_update(FAMILY).unwrap();
+    let bob_claim = bob.self_update(FAMILY).unwrap();
+
+    // The server accepts Alice's commit; Bob's builds on epoch 0 too and is
+    // rejected (epoch_conflict).
+    assert!(server.post_commit(&alice_claim));
+    assert!(!server.post_commit(&bob_claim));
+    assert_eq!(alice.merge_pending_commit(FAMILY).unwrap(), 1);
+
+    bob.clear_pending_commit(FAMILY).unwrap();
+    bob.delete_group(FAMILY).unwrap();
+    assert!(bob.group_ids().is_empty());
+    assert_eq!(
+        bob.group_epoch(FAMILY).unwrap_err(),
+        CryptoError::GroupNotFound
+    );
+
+    // Alice reconciles membership and adds Bob; Bob joins from the Welcome.
+    let add = alice.add_devices(FAMILY, &[kp(&bob)]).unwrap();
+    assert!(server.post_commit(&add));
+    alice.merge_pending_commit(FAMILY).unwrap();
+    let joined = bob.join_group(add.welcome.as_ref().unwrap()).unwrap();
+    assert_eq!(joined.group_id, FAMILY);
+    assert_eq!(joined.epoch, 2);
+    assert_eq!(joined.added_by, who("alice", "phone"));
+    assert_eq!(bob.group_ids(), vec![FAMILY.to_vec()]);
+    send_and_check(&mut alice, &mut [&mut bob], "welcome, Bob");
+    send_and_check(&mut bob, &mut [&mut alice], "thanks");
+}
+
+#[test]
+fn last_resort_key_package_serves_several_welcomes() {
+    let mut alice = device("alice", "phone");
+    let mut carol = device("carol", "phone");
+    let mut bob = device("bob", "phone");
+    let last_resort = bob.generate_last_resort_key_package().unwrap();
+
+    alice.create_group(b"group-one").unwrap();
+    carol.create_group(b"group-two").unwrap();
+
+    let first = alice
+        .add_devices(b"group-one", std::slice::from_ref(&last_resort))
+        .unwrap();
+    alice.merge_pending_commit(b"group-one").unwrap();
+    let second = carol
+        .add_devices(b"group-two", std::slice::from_ref(&last_resort))
+        .unwrap();
+    carol.merge_pending_commit(b"group-two").unwrap();
+
+    let j1 = bob.join_group(first.welcome.as_ref().unwrap()).unwrap();
+    let j2 = bob.join_group(second.welcome.as_ref().unwrap()).unwrap();
+    assert_eq!(j1.group_id, b"group-one");
+    assert_eq!(j2.group_id, b"group-two");
+    assert_eq!(bob.group_ids().len(), 2);
+
+    let ct = alice.encrypt_message(b"group-one", b"one").unwrap();
+    assert_eq!(
+        expect_app(bob.process_message(b"group-one", &ct).unwrap()).0,
+        b"one"
+    );
+    let ct = carol.encrypt_message(b"group-two", b"two").unwrap();
+    assert_eq!(
+        expect_app(bob.process_message(b"group-two", &ct).unwrap()).0,
+        b"two"
+    );
+
+    // Bob rotates the shared leaf key in each group.
+    for (gid, peer) in [
+        (&b"group-one"[..], &mut alice),
+        (&b"group-two"[..], &mut carol),
+    ] {
+        let upd = bob.self_update(gid).unwrap();
+        bob.merge_pending_commit(gid).unwrap();
+        peer.process_message(gid, &upd.commit).unwrap();
+        let ct = bob.encrypt_message(gid, b"rotated").unwrap();
+        assert_eq!(
+            expect_app(peer.process_message(gid, &ct).unwrap()).0,
+            b"rotated"
+        );
+    }
+
+    // A one-time package, by contrast, is consumed by its first Welcome.
+    let one_time = kp(&bob);
+    alice.create_group(b"group-three").unwrap();
+    carol.create_group(b"group-four").unwrap();
+    let w3 = alice
+        .add_devices(b"group-three", std::slice::from_ref(&one_time))
+        .unwrap();
+    let w4 = carol
+        .add_devices(b"group-four", std::slice::from_ref(&one_time))
+        .unwrap();
+    bob.join_group(w3.welcome.as_ref().unwrap()).unwrap();
+    assert!(bob.join_group(w4.welcome.as_ref().unwrap()).is_err());
+}

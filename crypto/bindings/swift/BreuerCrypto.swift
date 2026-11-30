@@ -626,6 +626,12 @@ public protocol CryptoDeviceProtocol: AnyObject, Sendable {
      */
     func generateKeyPackages(count: UInt32) throws  -> [Data]
     
+    /**
+     * One last-resort KeyPackage: reusable for several Welcomes, handed
+     * out by the server only when the one-time packages have run out.
+     */
+    func generateLastResortKeyPackage() throws  -> Data
+    
     func groupEpoch(groupId: Data) throws  -> UInt64
     
     func groupIds() throws  -> [Data]
@@ -653,6 +659,12 @@ public protocol CryptoDeviceProtocol: AnyObject, Sendable {
      * Seals a backup of this person's identity key and `history`.
      */
     func sealBackup(backupKey: Data, history: Data) throws  -> Data
+    
+    /**
+     * Pending commit refreshing only this device's leaf (claims a new
+     * group at epoch 0). Merge or clear it like any other commit.
+     */
+    func selfUpdate(groupId: Data) throws  -> CommitBundle
     
     /**
      * Installs an identity key from linking or a backup; returns its
@@ -869,6 +881,19 @@ open func generateKeyPackages(count: UInt32)throws  -> [Data]  {
 })
 }
     
+    /**
+     * One last-resort KeyPackage: reusable for several Welcomes, handed
+     * out by the server only when the one-time packages have run out.
+     */
+open func generateLastResortKeyPackage()throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+        uniffiCallStatus in
+    uniffi_breuer_crypto_fn_method_cryptodevice_generate_last_resort_key_package(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
 open func groupEpoch(groupId: Data)throws  -> UInt64  {
     return try  FfiConverterUInt64.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
         uniffiCallStatus in
@@ -982,6 +1007,20 @@ open func sealBackup(backupKey: Data, history: Data)throws  -> Data  {
             self.uniffiCloneHandle(),
         FfiConverterData.lower(backupKey),
         FfiConverterData.lower(history),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Pending commit refreshing only this device's leaf (claims a new
+     * group at epoch 0). Merge or clear it like any other commit.
+     */
+open func selfUpdate(groupId: Data)throws  -> CommitBundle  {
+    return try  FfiConverterTypeCommitBundle_lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+        uniffiCallStatus in
+    uniffi_breuer_crypto_fn_method_cryptodevice_self_update(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(groupId),uniffiCallStatus
     )
 })
 }
@@ -2626,6 +2665,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_breuer_crypto_checksum_method_cryptodevice_generate_key_packages() != 32557) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_breuer_crypto_checksum_method_cryptodevice_generate_last_resort_key_package() != 60466) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_breuer_crypto_checksum_method_cryptodevice_group_epoch() != 28775) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -2657,6 +2699,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_breuer_crypto_checksum_method_cryptodevice_seal_backup() != 34409) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_breuer_crypto_checksum_method_cryptodevice_self_update() != 44487) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_breuer_crypto_checksum_method_cryptodevice_set_identity_secret() != 55497) {

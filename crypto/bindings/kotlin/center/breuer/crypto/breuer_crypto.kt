@@ -713,6 +713,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_breuer_crypto_checksum_method_cryptodevice_generate_key_packages(
     ): Int
+    external fun uniffi_breuer_crypto_checksum_method_cryptodevice_generate_last_resort_key_package(
+    ): Int
     external fun uniffi_breuer_crypto_checksum_method_cryptodevice_group_epoch(
     ): Int
     external fun uniffi_breuer_crypto_checksum_method_cryptodevice_group_ids(
@@ -734,6 +736,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_breuer_crypto_checksum_method_cryptodevice_remove_devices(
     ): Int
     external fun uniffi_breuer_crypto_checksum_method_cryptodevice_seal_backup(
+    ): Int
+    external fun uniffi_breuer_crypto_checksum_method_cryptodevice_self_update(
     ): Int
     external fun uniffi_breuer_crypto_checksum_method_cryptodevice_set_identity_secret(
     ): Int
@@ -801,6 +805,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_breuer_crypto_fn_method_cryptodevice_generate_key_packages(`ptr`: Long,`count`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_breuer_crypto_fn_method_cryptodevice_generate_last_resort_key_package(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_breuer_crypto_fn_method_cryptodevice_group_epoch(`ptr`: Long,`groupId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_breuer_crypto_fn_method_cryptodevice_group_ids(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -822,6 +828,8 @@ internal object UniffiLib {
     external fun uniffi_breuer_crypto_fn_method_cryptodevice_remove_devices(`ptr`: Long,`groupId`: RustBuffer.ByValue,`devices`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_breuer_crypto_fn_method_cryptodevice_seal_backup(`ptr`: Long,`backupKey`: RustBuffer.ByValue,`history`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_breuer_crypto_fn_method_cryptodevice_self_update(`ptr`: Long,`groupId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_breuer_crypto_fn_method_cryptodevice_set_identity_secret(`ptr`: Long,`secret`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1035,6 +1043,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_breuer_crypto_checksum_method_cryptodevice_generate_key_packages() and 0xFFFF) != 32557) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_breuer_crypto_checksum_method_cryptodevice_generate_last_resort_key_package() and 0xFFFF) != 60466) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_breuer_crypto_checksum_method_cryptodevice_group_epoch() and 0xFFFF) != 28775) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1066,6 +1077,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_breuer_crypto_checksum_method_cryptodevice_seal_backup() and 0xFFFF) != 34409) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_breuer_crypto_checksum_method_cryptodevice_self_update() and 0xFFFF) != 44487) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_breuer_crypto_checksum_method_cryptodevice_set_identity_secret() and 0xFFFF) != 55497) {
@@ -1534,6 +1548,12 @@ public interface CryptoDeviceInterface {
      */
     fun `generateKeyPackages`(`count`: kotlin.UInt): List<kotlin.ByteArray>
     
+    /**
+     * One last-resort KeyPackage: reusable for several Welcomes, handed
+     * out by the server only when the one-time packages have run out.
+     */
+    fun `generateLastResortKeyPackage`(): kotlin.ByteArray
+    
     fun `groupEpoch`(`groupId`: kotlin.ByteArray): kotlin.ULong
     
     fun `groupIds`(): List<kotlin.ByteArray>
@@ -1561,6 +1581,12 @@ public interface CryptoDeviceInterface {
      * Seals a backup of this person's identity key and `history`.
      */
     fun `sealBackup`(`backupKey`: kotlin.ByteArray, `history`: kotlin.ByteArray): kotlin.ByteArray
+    
+    /**
+     * Pending commit refreshing only this device's leaf (claims a new
+     * group at epoch 0). Merge or clear it like any other commit.
+     */
+    fun `selfUpdate`(`groupId`: kotlin.ByteArray): CommitBundle
     
     /**
      * Installs an identity key from linking or a backup; returns its
@@ -1865,6 +1891,24 @@ open class CryptoDevice: Disposable, AutoCloseable, CryptoDeviceInterface
     
 
     
+    /**
+     * One last-resort KeyPackage: reusable for several Welcomes, handed
+     * out by the server only when the one-time packages have run out.
+     */
+    @Throws(CryptoException::class)override fun `generateLastResortKeyPackage`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_breuer_crypto_fn_method_cryptodevice_generate_last_resort_key_package(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(CryptoException::class)override fun `groupEpoch`(`groupId`: kotlin.ByteArray): kotlin.ULong {
             return FfiConverterULong.lift(
     callWithHandle {
@@ -2030,6 +2074,25 @@ open class CryptoDevice: Disposable, AutoCloseable, CryptoDeviceInterface
         
         FfiConverterByteArray.lower(`backupKey`),
         FfiConverterByteArray.lower(`history`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Pending commit refreshing only this device's leaf (claims a new
+     * group at epoch 0). Merge or clear it like any other commit.
+     */
+    @Throws(CryptoException::class)override fun `selfUpdate`(`groupId`: kotlin.ByteArray): CommitBundle {
+            return FfiConverterTypeCommitBundle.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_breuer_crypto_fn_method_cryptodevice_self_update(
+        it,
+        
+        FfiConverterByteArray.lower(`groupId`),_status)
 }
     }
     )

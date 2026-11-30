@@ -20,7 +20,10 @@ crypto/
   Cargo.toml, Cargo.lock      crate manifest; the lock file pins every dependency
   uniffi.toml                 binding names (Kotlin package, Swift module)
   uniffi-bindgen.rs           the bindgen binary (feature "bindgen")
-  scripts/generate-bindings.sh
+  scripts/generate-bindings.sh   regenerates bindings/ (Swift, Kotlin)
+  scripts/build-web.sh           builds pkg-web/ (WebAssembly + JS glue)
+  scripts/web-roundtrip.mjs      Node check: wasm devices and a native device interoperate
+  examples/native_peer.rs        native device driven over stdin/stdout (for the Node check)
   src/
     lib.rs                    module list, re-exports, UniFFI scaffolding
     error.rs                  CryptoError, the single error type
@@ -38,19 +41,21 @@ crypto/
   tests/scenarios.rs          end-to-end scenarios with several devices
   bindings/swift/             generated: BreuerCrypto.swift, BreuerCryptoFFI.h, .modulemap
   bindings/kotlin/            generated: center/breuer/crypto/breuer_crypto.kt
+  pkg-web/                    generated: breuer_crypto.js, breuer_crypto_bg.wasm, .d.ts files
 ```
 
-The files in `bindings/` are generated (see "Bindings") and committed so the
-iOS and Android projects can use them without a Rust toolchain. Do not edit
-them by hand.
+The files in `bindings/` and `pkg-web/` are generated (see "Bindings" and
+"Web (wasm-bindgen)") and committed so the iOS, Android and web projects can
+use them without a Rust toolchain (the web app is built on Vercel, which
+cannot run cargo). Do not edit them by hand.
 
 ## Modules
 
 | Module | What it does |
 |---|---|
 | `identity` | Per-person Ed25519 identity key. Signs a `DeviceList { user_id, version, devices }`; `verify` rejects a wrong key, any tampering, a different user and (given the last accepted list) a version that is not newer. `DeviceList::authorizes(device_id, key)` checks an MLS member against the list. |
-| `device` | `Device`: the OpenMLS provider (RustCrypto + in-memory storage), the device's MLS signature key pair (Ed25519), its `BasicCredential`, its group list and, optionally, the identity key. Generates one-time KeyPackages for upload. |
-| `groups` | Create a group (id chosen by the app), add devices from KeyPackages, remove devices by (user, device), join from a Welcome, encrypt, process incoming messages, epoch, members. Commits stay pending until the server accepts them. |
+| `device` | `Device`: the OpenMLS provider (RustCrypto + in-memory storage), the device's MLS signature key pair (Ed25519), its `BasicCredential`, its group list and, optionally, the identity key. Generates one-time KeyPackages and the last-resort KeyPackage for upload. |
+| `groups` | Create a group (id chosen by the app), claim it or refresh the own leaf (`self_update`), add devices from KeyPackages, remove devices by (user, device), join from a Welcome, encrypt, process incoming messages, epoch, members. Commits stay pending until the server accepts them. |
 | `attachments` | Encrypts a file under a fresh key; decryption checks the ciphertext hash first. |
 | `backup` | 24-word recovery code, backup key derivation, sealing and opening backups. |
 | `linking` | New-device approval over a QR code, with a 6-digit comparison code. |
@@ -76,9 +81,20 @@ drop (`zeroize`) where the types allow it.
   application message sent just before a commit, and ordered after it by
   the server, still decrypts. Older messages, and commits for an old epoch,
   do not.
-- KeyPackages use the OpenMLS default lifetime (12 weeks) and are not
-  "last resort": each is used once. The app keeps a stock uploaded and tops
-  it up.
+- KeyPackages use the OpenMLS default lifetime (12 weeks). One-time
+  packages (`generate_key_packages`) are used once: OpenMLS deletes their
+  private keys when a Welcome uses them. The app keeps a stock uploaded and
+  tops it up.
+- Each device also keeps exactly one **last-resort** package uploaded
+  (`generate_last_resort_key_package`, RFC 9420 section 17.3). It is built
+  with OpenMLS `KeyPackageBuilder::mark_as_last_resort`, which adds the
+  `last_resort` KeyPackage extension; the leaf capabilities list that
+  extension (validation requires it). OpenMLS keeps the private keys of a
+  last-resort package after use, so the server can hand it out for any
+  number of Welcomes once the one-time packages run out. Its leaf HPKE key
+  is then shared by several groups, so a device that joined with it should
+  call `self_update` in those groups and upload a fresh last-resort
+  package.
 - Wire format of KeyPackages, commits, Welcomes and application messages:
   the TLS encoding of an MLS `MLSMessage` (RFC 9420, section 6).
 
@@ -95,18 +111,33 @@ truncation, invalid UTF-8 and trailing bytes.
 
 #### Commits and the server's compare-and-set
 
-1. `add_devices` / `remove_devices` create a **pending** commit and return
-   `CommitBundle { commit, welcome, epoch, new_epoch }`.
+1. `add_devices` / `remove_devices` / `self_update` create a **pending**
+   commit and return `CommitBundle { commit, welcome, epoch, new_epoch }`
+   (`welcome` only when devices were added).
 2. The app posts `commit` with `epoch`; the server accepts it only if `epoch`
    is still the group's epoch.
 3. Accepted: `merge_pending_commit`, then deliver `welcome` to the new
    devices. Rejected: `clear_pending_commit`, process the winning commit,
    create the commit again.
 
-While a commit is pending, `encrypt_message`, `add_devices` and
-`remove_devices` return `PendingCommit`. Processing another member's commit
+While a commit is pending, `encrypt_message`, `add_devices`,
+`remove_devices` and `self_update` return `PendingCommit`. Processing another member's commit
 while one of ours is pending discards ours (only one commit per epoch can
 win) and reports `discarded_own_pending_commit = true`.
+
+#### Founding a group (`self_update`)
+
+`self_update(group_id)` is OpenMLS `MlsGroup::self_update` with default
+`LeafNodeParameters`: a commit that adds and removes nobody and only gives
+this device's leaf a new HPKE encryption key (same credential, same
+signature key). It is how a device claims a group it just created at epoch
+0 (`docs/CLIENT-PROTOCOL.md`, section 2): `create_group`, `self_update`,
+post the commit with epoch 0. If the server accepts it, `merge_pending_commit`
+(epoch 1) and this device is the founder. If another founder won
+(`epoch_conflict`), `clear_pending_commit`, `delete_group`, and join later
+from the winner's Welcome; the group id can be reused for that. Other
+members process a self-update like any other commit (`CommitApplied` with
+empty `added` and `removed`).
 
 #### Processing
 
@@ -221,11 +252,12 @@ Swift and Kotlin (UniFFI):
 
 - `CryptoDevice(userId, deviceId)`, `CryptoDevice.fromSealedState(sealed, stateKey)`,
   `exportSealedState(stateKey)`;
-- `generateKeyPackages(count)`, `signaturePublicKey()`;
+- `generateKeyPackages(count)`, `generateLastResortKeyPackage()`,
+  `signaturePublicKey()`;
 - `generateIdentity()`, `setIdentitySecret()`, `identityPublicKey()`,
   `signDeviceList(list)`, `sealBackup(backupKey, history)`,
   `approveLink(request, backupKey)`;
-- `createGroup`, `addDevices`, `removeDevices`, `hasPendingCommit`,
+- `createGroup`, `selfUpdate`, `addDevices`, `removeDevices`, `hasPendingCommit`,
   `mergePendingCommit`, `clearPendingCommit`, `joinGroup`,
   `encryptMessage`, `processMessage`, `groupEpoch`, `groupMembers`,
   `isGroupActive`, `groupIds`, `deleteGroup`;
@@ -237,13 +269,79 @@ Swift and Kotlin (UniFFI):
 
 Every failure is a `CryptoError` (flat: the variant plus its message).
 
-Web (wasm-bindgen): `WebDevice` (setup, sealed state, key packages,
-identity, device-list signing, `joinGroup`, `encryptMessage`,
-`processMessage`, `groupEpoch`, `deleteGroup`), `WebLinkRequester`,
-`backupKeyFromRecoveryCode`, `openBackup`, `sealBackup`,
-`encryptAttachment`, `decryptAttachment`, `generateStateKey`. The web is a
-feed-and-photos device, so it does not create groups or change membership.
-Errors are thrown as JavaScript `Error`s.
+### Web (WebAssembly)
+
+The browser is a full device: it can found and claim groups, change
+membership, approve new devices and verify device lists, like the phones.
+Import the ES module from `pkg-web/` (see "Web (wasm-bindgen)" for how it is
+built):
+
+```js
+import init, { WebDevice, verifyDeviceList } from '<path>/crypto/pkg-web/breuer_crypto.js';
+await init();                     // fetches breuer_crypto_bg.wasm next to the .js
+// or: initSync({ module: wasmBytes })
+```
+
+Conventions: bytes are `Uint8Array`, ids are strings. 64-bit integers on
+classes (epochs, the `version` argument of `signDeviceList`) are `bigint`.
+Lists are plain arrays of plain objects with camelCase keys, declared in
+`breuer_crypto.d.ts`:
+
+```ts
+interface MemberId    { userId: string; deviceId: string }
+interface GroupMember { userId: string; deviceId: string; signaturePublicKey: Uint8Array }
+interface DeviceEntry { deviceId: string; mlsSignaturePublicKey: Uint8Array; addedAtUnix: number }
+interface DeviceList  { userId: string; version: number; devices: DeviceEntry[] }
+```
+
+Integers inside plain objects are `number` (a `bigint` is also accepted as
+input). Result classes (`WebCommit`, `WebProcessed`, `WebJoined`, ...) keep
+snake_case field names. Errors are thrown as JavaScript `Error`s carrying the
+`CryptoError` message. Result objects hold wasm memory; call `free()` on
+them (or let the garbage collector's finalizer do it).
+
+`new WebDevice(userId, deviceId)`:
+
+| Method | Returns |
+|---|---|
+| `WebDevice.fromSealedState(sealed, stateKey)`, `exportSealedState(stateKey)` | device / `Uint8Array` |
+| `userId()`, `deviceId()`, `signaturePublicKey()` | string / `Uint8Array` |
+| `generateKeyPackage()`, `generateKeyPackages(count)` | `Uint8Array` / `Uint8Array[]` (one-time) |
+| `generateLastResortKeyPackage()` | `Uint8Array` |
+| `generateIdentity()`, `setIdentitySecret(secret)`, `identityPublicKey()` | identity public key (`undefined` if none) |
+| `signDeviceList(version: bigint, deviceIds: string[], keysConcat: Uint8Array, addedAtUnix: BigUint64Array)` | signed list bytes |
+| `sealBackup(backupKey, history)` | backup blob |
+| `approveLink(request, backupKey)` | `WebLinkApproval { response, code }` (existing-device side of linking) |
+| `createGroup(groupId)` | |
+| `selfUpdate(groupId)` | `WebCommit` |
+| `addDevices(groupId, keyPackages: Uint8Array[])` | `WebCommit` (with `welcome`) |
+| `removeDevices(groupId, devices: MemberId[])` | `WebCommit` |
+| `hasPendingCommit(groupId)`, `mergePendingCommit(groupId)`, `clearPendingCommit(groupId)` | boolean / new epoch (`bigint`) / nothing |
+| `joinGroup(welcome)` | `WebJoined { group_id, epoch, added_by_user_id, added_by_device_id, members: GroupMember[] }` |
+| `encryptMessage(groupId, plaintext)` | message bytes |
+| `processMessage(groupId, message)` | `WebProcessed` (below) |
+| `groupEpoch(groupId)`, `groupMembers(groupId)`, `isGroupActive(groupId)`, `groupIds()` | `bigint` / `GroupMember[]` / boolean / `Uint8Array[]` |
+| `deleteGroup(groupId)` | |
+
+`WebCommit { commit, welcome?, epoch, new_epoch }`: post `commit` with
+`epoch`; on success `mergePendingCommit`, then deliver `welcome`; on
+`epoch_conflict` `clearPendingCommit`.
+
+`WebProcessed { kind, plaintext, sender_user_id, sender_device_id, epoch,
+self_removed, discarded_own_pending_commit, added, removed }`, where `kind`
+is `"application"`, `"commit"` (sender = committer, `epoch` = new epoch,
+`added` / `removed` are `GroupMember[]`), `"own"` or `"stale"`.
+
+Free functions: `verifyDeviceList(signed, identityPublicKey, previous?:
+DeviceList)` returns a `DeviceList` (throws on a bad signature or, given
+`previous`, a version that is not newer); `deviceListAuthorizes(list,
+deviceId, signaturePublicKey)`; `generateRecoveryCode()`,
+`backupKeyFromRecoveryCode(code)`, `openBackup(backupKey, blob)`,
+`sealBackup(backupKey, userId, identitySecret, history)`,
+`encryptAttachment(plaintext)` (`{ ciphertext, key }`, `key` = 77-byte
+encoding), `decryptAttachment(ciphertext, key)`, `generateStateKey()`.
+`new WebLinkRequester(deviceId)`: `request()` (QR code bytes),
+`complete(response)` (`{ user_id, identity_secret_key, backup_key, code }`).
 
 ## Tests and checks
 
@@ -253,7 +351,10 @@ cargo test                                   # unit tests and tests/scenarios.rs
 cargo clippy --all-targets -- -D warnings
 cargo clippy --all-targets --features wasm -- -D warnings
 cargo fmt --check
+cargo clippy --all-targets --features wasm,bindgen -- -D warnings
+cargo clippy --target wasm32-unknown-unknown --all-targets --features wasm -- -D warnings
 cargo build --target wasm32-unknown-unknown --features wasm
+./scripts/build-web.sh && node scripts/web-roundtrip.mjs   # WebAssembly + native interop
 ```
 
 `tests/scenarios.rs` covers: Alice (two devices) creates the family group
@@ -265,7 +366,21 @@ two devices commit on the same epoch, the server accepts one, the other
 clears its pending commit, processes the winner and retries successfully;
 messages from the previous epoch still decrypt; device lists vouch for
 group members; first device, approval and recovery-code restore;
-attachments carried inside group messages.
+attachments carried inside group messages; a founder claims a new group
+with `self_update` and a later self-update is an ordinary commit for the
+other members; two devices found the same group at once, one wins, the
+other clears, deletes its group and joins from the winner's Welcome; one
+last-resort KeyPackage serves Welcomes for two groups (a one-time package
+serves only one).
+
+`scripts/web-roundtrip.mjs` (Node 18 or later) loads `pkg-web/` and drives
+`examples/native_peer.rs` over stdin/stdout: a wasm device founds and
+claims a group, adds the native device and a second wasm device in one
+commit, all three exchange messages, the wasm device removes the native
+device (which then cannot read new messages); it also covers a lost commit
+race, device-list verification and authorization, linking approved from the
+browser, backups, a last-resort package used for two groups and sealed
+state.
 
 ## Bindings
 
@@ -336,20 +451,25 @@ release of `net.java.dev.jna:jna` as an `@aar` dependency.
 ### Web (wasm-bindgen)
 
 ```sh
-rustup target add wasm32-unknown-unknown
 cd crypto
-cargo build --release --target wasm32-unknown-unknown --features wasm
-cargo install wasm-bindgen-cli --version 0.2.130 --locked   # must equal wasm-bindgen in Cargo.lock
-wasm-bindgen --target web --out-dir pkg \
-  target/wasm32-unknown-unknown/release/breuer_crypto.wasm
+./scripts/build-web.sh
 ```
 
-`pkg/` then holds `breuer_crypto.js`, `breuer_crypto_bg.wasm` and
-TypeScript declarations. Alternatively, with wasm-pack:
-`wasm-pack build --target web --release -- --features wasm`. The `wasm`
-feature turns on OpenMLS's `js` feature (browser time and randomness) and
-the getrandom JavaScript backends. After `wasm-bindgen` the release
-`.wasm` is about 2.4 MB (before any `wasm-opt`).
+The script adds the `wasm32-unknown-unknown` target, installs
+`wasm-bindgen-cli` 0.2.130 into `~/.cargo/bin` if it is missing (it must
+equal the `wasm-bindgen` version in `Cargo.lock`), runs
+`cargo build --release --target wasm32-unknown-unknown --features wasm`,
+then `wasm-bindgen --target web --out-dir pkg-web`. If `wasm-opt`
+(binaryen) is on `PATH` it also runs `wasm-opt -Oz` (features taken from the
+module's `target_features` section). It deletes the `.gitignore` that
+wasm-bindgen writes, because `pkg-web/` is committed.
+
+`pkg-web/` holds `breuer_crypto.js` (ES module), `breuer_crypto_bg.wasm`,
+`breuer_crypto.d.ts` and `breuer_crypto_bg.wasm.d.ts`. The `.wasm` is about
+1.9 MB after `wasm-opt -Oz` (about 2.6 MB without it). The `wasm` feature
+turns on OpenMLS's `js` feature (browser time and randomness) and the
+getrandom JavaScript backends. Rebuild and commit `pkg-web/` whenever the
+crate changes.
 
 ## Dependencies
 
@@ -359,7 +479,7 @@ openmls_traits 0.6.0 (released together with openmls 0.9), tls_codec 0.5,
 ed25519-dalek 2.2, x25519-dalek 2.0, aes-gcm 0.10, hkdf 0.13, sha2 0.11,
 zeroize 1.9, bip39 2.2, getrandom 0.4 (and 0.2 with `js` for wasm), serde
 1.0, postcard 1.1, thiserror 2.0, uniffi 0.32.2 (not on wasm),
-wasm-bindgen 0.2.130 (feature `wasm`). The RustCrypto crates are the same
+wasm-bindgen 0.2.130 and js-sys 0.3.107 (feature `wasm`). The RustCrypto crates are the same
 major versions OpenMLS uses, so they are shared rather than duplicated.
 
 Every locked version was published at least two weeks before it was

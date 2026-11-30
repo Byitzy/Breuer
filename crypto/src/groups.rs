@@ -3,7 +3,8 @@
 //!
 //! # Commits and the server's compare-and-set
 //!
-//! Adding or removing devices creates a *pending* commit and returns its
+//! Adding or removing devices, or refreshing this device's own leaf
+//! ([`Device::self_update`]), creates a *pending* commit and returns its
 //! bytes (plus a Welcome for new devices). The app sends the commit to the
 //! server together with the epoch it builds on ([`CommitBundle::epoch`]).
 //! The server accepts it only if that is still the group's current epoch.
@@ -277,6 +278,36 @@ impl Device {
         let (commit, welcome, _group_info) = group
             .remove_members(&self.provider, &self.signer, &indexes)
             .map_err(CryptoError::mls)?;
+        Ok(CommitBundle {
+            commit: commit.to_bytes().map_err(CryptoError::mls)?,
+            welcome: welcome
+                .map(|w| w.to_bytes().map_err(CryptoError::mls))
+                .transpose()?,
+            epoch,
+            new_epoch: epoch + 1,
+        })
+    }
+
+    /// Creates a pending commit that only refreshes this device's own leaf
+    /// (new HPKE encryption key, same credential and signature key). It adds
+    /// and removes nobody, so it carries no Welcome.
+    ///
+    /// Used to claim a newly created group: the founder posts this commit
+    /// with epoch 0, and only the device whose commit the server accepts
+    /// keeps its group (the others clear the commit, delete the group and
+    /// wait for a Welcome). Also useful after joining with a last-resort
+    /// KeyPackage, whose leaf key is shared with other groups. Merge or clear
+    /// it exactly like the commits of [`Device::add_devices`].
+    pub fn self_update(&mut self, group_id: &[u8]) -> Result<CommitBundle> {
+        let mut group = self.load_active_group(group_id)?;
+        if group.pending_commit().is_some() {
+            return Err(CryptoError::PendingCommit);
+        }
+        let epoch = group.epoch().as_u64();
+        let bundle = group
+            .self_update(&self.provider, &self.signer, LeafNodeParameters::default())
+            .map_err(CryptoError::mls)?;
+        let (commit, welcome, _group_info) = bundle.into_messages();
         Ok(CommitBundle {
             commit: commit.to_bytes().map_err(CryptoError::mls)?,
             welcome: welcome

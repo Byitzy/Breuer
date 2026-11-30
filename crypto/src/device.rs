@@ -227,6 +227,34 @@ impl Device {
             .collect()
     }
 
+    /// Generates one *last-resort* KeyPackage (RFC 9420, section 17.3 /
+    /// OpenMLS `KeyPackageBuilder::mark_as_last_resort`). It carries the
+    /// `last_resort` KeyPackage extension (listed in the leaf's
+    /// capabilities, as validation requires), and OpenMLS keeps its private
+    /// keys after a Welcome uses it, so the same package can be used for any
+    /// number of Welcomes. The server hands it out only when the device's
+    /// one-time packages have run out. Because its keys are reused, a device
+    /// that joined with it should refresh its leaf soon
+    /// ([`Device::self_update`]) and upload a new last-resort package.
+    pub fn generate_last_resort_key_package(&self) -> Result<Vec<u8>> {
+        let capabilities = Capabilities::builder()
+            .extensions(vec![ExtensionType::LastResort])
+            .build();
+        let bundle = KeyPackage::builder()
+            .leaf_node_capabilities(capabilities)
+            .mark_as_last_resort()
+            .build(
+                CIPHERSUITE,
+                &self.provider,
+                &self.signer,
+                self.credential_with_key()?,
+            )
+            .map_err(CryptoError::mls)?;
+        MlsMessageOut::from(bundle.key_package().clone())
+            .to_bytes()
+            .map_err(|e| CryptoError::Encoding(format!("{e:?}")))
+    }
+
     // --- Identity key ---------------------------------------------------
 
     /// Generates a new identity key for this person (first device only).
@@ -343,6 +371,25 @@ mod tests {
                 .generate_key_packages(MAX_KEY_PACKAGES_PER_CALL + 1)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn last_resort_key_package_is_marked() {
+        let device = Device::new("alice", "phone").unwrap();
+        let provider = Provider::default();
+        let lr = device.generate_last_resort_key_package().unwrap();
+        let parsed = crate::groups::parse_key_package(&provider, &lr).unwrap();
+        assert!(parsed.last_resort());
+        assert!(
+            parsed
+                .leaf_node()
+                .capabilities()
+                .extensions()
+                .contains(&ExtensionType::LastResort)
+        );
+        let one_time = device.generate_key_packages(1).unwrap();
+        let parsed = crate::groups::parse_key_package(&provider, &one_time[0]).unwrap();
+        assert!(!parsed.last_resort());
     }
 
     #[test]
