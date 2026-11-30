@@ -42,6 +42,29 @@ export interface WelcomeRow {
   welcome: Uint8Array;
 }
 
+export type GroupKind = "family" | "chat" | "event_feed" | "event_chat" | "circle" | "pair";
+
+export interface GroupRow {
+  id: string;
+  kind: GroupKind;
+  epoch: number;
+  family_id: string | null;
+  joint_event_id: string | null;
+  owner_user_id: string | null;
+}
+
+export type TermsAudience = "self" | "pair" | "family" | "circle";
+
+export interface TermsRow {
+  id: string;
+  author_id: string;
+  family_id: string;
+  audience: TermsAudience;
+  group_id: string | null;
+  ciphertext: Uint8Array;
+  updated_at: string;
+}
+
 export interface LinkRequestRow {
   id: string;
   new_device_public_key: Uint8Array;
@@ -83,6 +106,11 @@ export interface ServerApi {
   claimKeyPackage(deviceId: string, groupId: string): Promise<Uint8Array | null>;
 
   getFamilyGroup(familyId: string): Promise<{ id: string; epoch: number } | null>;
+  /** The feed group of a joint event (visible once the caller joined it). */
+  getEventFeedGroup(eventId: string): Promise<{ id: string; epoch: number } | null>;
+  getGroup(groupId: string): Promise<GroupRow | null>;
+  /** Every MLS group the caller is in (row-level security limits it to those). */
+  listMyGroups(): Promise<GroupRow[]>;
   getGroupEpoch(groupId: string): Promise<number | null>;
   getGroupMembers(groupId: string): Promise<string[]>;
 
@@ -107,6 +135,17 @@ export interface ServerApi {
   respondLinkRequest(id: string, response: Uint8Array): Promise<void>;
   deleteLinkRequest(id: string): Promise<void>;
 
+  // Good-terms tracker (docs/CLIENT-PROTOCOL.md, section 9)
+  familyMemberIds(familyId: string): Promise<string[]>;
+  createPairGroup(familyId: string, other: string): Promise<string>;
+  createCircleGroup(familyId: string): Promise<string>;
+  setCircleMembers(groupId: string, userIds: string[]): Promise<void>;
+  /** Entries the caller may read in a family (row-level security). */
+  listTermsRows(familyId: string): Promise<TermsRow[]>;
+  insertTermsRow(r: { id: string; family_id: string; audience: TermsAudience; group_id: string | null; ciphertext: Uint8Array }): Promise<void>;
+  updateTermsRow(id: string, r: { audience: TermsAudience; group_id: string | null; ciphertext: Uint8Array }): Promise<void>;
+  deleteTermsRow(id: string): Promise<void>;
+
   uploadMedia(path: string, bytes: Uint8Array): Promise<void>;
   downloadMedia(path: string): Promise<Uint8Array>;
   removeMedia(paths: string[]): Promise<void>;
@@ -128,6 +167,12 @@ function fail(e: PgError | null | undefined): never {
 
 function isConflict(e: PgError | null, reason: string): boolean {
   return !!e && (e.message ?? "").includes(reason);
+}
+
+const GROUP_COLUMNS = "id, kind, epoch, family_id, joint_event_id, owner_user_id";
+
+function groupRow(r: Record<string, unknown>): GroupRow {
+  return { ...(r as unknown as GroupRow), epoch: Number(r.epoch) };
 }
 
 function deviceRow(r: Record<string, unknown>): DeviceRow {
@@ -227,6 +272,29 @@ export class SupabaseServer implements ServerApi {
       .maybeSingle();
     if (error) fail(error);
     return data ? { id: data.id as string, epoch: Number(data.epoch) } : null;
+  }
+
+  async getEventFeedGroup(eventId: string) {
+    const { data, error } = await this.sb
+      .from("mls_groups")
+      .select("id, epoch")
+      .eq("kind", "event_feed")
+      .eq("joint_event_id", eventId)
+      .maybeSingle();
+    if (error) fail(error);
+    return data ? { id: data.id as string, epoch: Number(data.epoch) } : null;
+  }
+
+  async getGroup(groupId: string) {
+    const { data, error } = await this.sb.from("mls_groups").select(GROUP_COLUMNS).eq("id", groupId).maybeSingle();
+    if (error) fail(error);
+    return data ? groupRow(data) : null;
+  }
+
+  async listMyGroups() {
+    const { data, error } = await this.sb.from("mls_groups").select(GROUP_COLUMNS).order("created_at");
+    if (error) fail(error);
+    return (data ?? []).map(groupRow);
   }
 
   async getGroupEpoch(groupId: string) {
@@ -337,6 +405,59 @@ export class SupabaseServer implements ServerApi {
 
   async deleteLinkRequest(id: string) {
     const { error } = await this.sb.from("link_requests").delete().eq("id", id);
+    if (error) fail(error);
+  }
+
+  async familyMemberIds(familyId: string) {
+    const { data, error } = await this.sb.from("family_members").select("user_id").eq("family_id", familyId);
+    if (error) fail(error);
+    return (data ?? []).map((r) => r.user_id as string);
+  }
+
+  async createPairGroup(familyId: string, other: string) {
+    const { data, error } = await this.sb.rpc("create_pair_group", { fid: familyId, other });
+    if (error) fail(error);
+    return data as string;
+  }
+
+  async createCircleGroup(familyId: string) {
+    const { data, error } = await this.sb.rpc("create_circle_group", { fid: familyId });
+    if (error) fail(error);
+    return data as string;
+  }
+
+  async setCircleMembers(groupId: string, userIds: string[]) {
+    const { error } = await this.sb.rpc("set_circle_members", { p_group: groupId, user_ids: userIds });
+    if (error) fail(error);
+  }
+
+  async listTermsRows(familyId: string) {
+    const { data, error } = await this.sb
+      .from("terms_entries")
+      .select("id, author_id, family_id, audience, group_id, ciphertext, updated_at")
+      .eq("family_id", familyId)
+      .order("updated_at", { ascending: false });
+    if (error) fail(error);
+    return (data ?? []).map((r) => ({ ...(r as unknown as TermsRow), ciphertext: fromBytea(r.ciphertext) }));
+  }
+
+  async insertTermsRow(r: { id: string; family_id: string; audience: TermsAudience; group_id: string | null; ciphertext: Uint8Array }) {
+    const { error } = await this.sb.from("terms_entries").insert({ ...r, ciphertext: toBytea(r.ciphertext) });
+    if (error) fail(error);
+  }
+
+  async updateTermsRow(id: string, r: { audience: TermsAudience; group_id: string | null; ciphertext: Uint8Array }) {
+    const { data, error } = await this.sb
+      .from("terms_entries")
+      .update({ ...r, ciphertext: toBytea(r.ciphertext) })
+      .eq("id", id)
+      .select("id");
+    if (error) fail(error);
+    if (!data?.length) fail({ message: "entry not found" });
+  }
+
+  async deleteTermsRow(id: string) {
+    const { error } = await this.sb.from("terms_entries").delete().eq("id", id);
     if (error) fail(error);
   }
 

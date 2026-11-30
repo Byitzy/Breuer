@@ -10,6 +10,7 @@ import { shortDate } from "@/lib/dates";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { LOCALES, LOCALE_NAMES } from "@/lib/i18n/strings";
 import { supabase } from "@/lib/supabase";
+import { setTermsTracker, useTermsTracker } from "@/lib/termsTracker";
 import { isAdmin, type Invite, type Role } from "@/lib/types";
 import { useFamilyPeople } from "@/lib/useFamilyPeople";
 
@@ -70,6 +71,8 @@ export default function FamilyPage() {
       </section>
 
       {isAdmin(currentRole) && <InviteSection familyId={familyId} />}
+
+      <TermsTrackerSection familyId={familyId} admin={isAdmin(currentRole)} />
 
       <DevicesSection />
 
@@ -185,6 +188,63 @@ function InviteSection({ familyId }: { familyId: string }) {
               {copied ? t("copied") : t("share_code")}
             </Button>
           </div>
+        )}
+        <ErrorText>{error}</ErrorText>
+      </Card>
+    </section>
+  );
+}
+
+/** The "good terms" tracker: off by default; an admin switches it on for the family. */
+function TermsTrackerSection({ familyId, admin }: { familyId: string; admin: boolean }) {
+  const { t } = useI18n();
+  const tracker = useTermsTracker(familyId);
+  // The value this admin just set, shown at once and kept (it is what the server now has).
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const { loaded } = tracker;
+  const enabled = chosen ?? tracker.enabled;
+
+  async function toggle(on: boolean) {
+    setChosen(on);
+    setBusy(true);
+    setError("");
+    try {
+      await setTermsTracker(familyId, on);
+    } catch (e) {
+      setChosen(null);
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+      tracker.reload();
+    }
+  }
+
+  if (!loaded || (!admin && !enabled)) return null;
+  return (
+    <section className="flex flex-col gap-3" data-testid="terms-tracker">
+      <h2 className="text-lg font-semibold">{t("terms_tracker_title")}</h2>
+      <Card className="flex flex-col gap-3">
+        <p className="text-sm text-muted">{t("terms_tracker_body")}</p>
+        {admin && (
+          <label className="flex min-h-11 items-center justify-between gap-3">
+            <span className="font-medium">{t("terms_tracker_switch")}</span>
+            <input
+              type="checkbox"
+              role="switch"
+              aria-checked={enabled}
+              className="size-5 accent-[var(--accent)]"
+              checked={enabled}
+              disabled={busy}
+              onChange={(e) => toggle(e.target.checked)}
+            />
+          </label>
+        )}
+        {enabled && (
+          <Link href="/family/terms" className="inline-flex min-h-11 items-center justify-center rounded-xl bg-accent-soft px-4 font-medium">
+            {t("terms_open")}
+          </Link>
         )}
         <ErrorText>{error}</ErrorText>
       </Card>

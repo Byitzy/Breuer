@@ -45,3 +45,25 @@ export interface Invite {
 
 export const canCreateEvents = (role: Role | undefined) => role === "admin" || role === "adult";
 export const isAdmin = (role: Role | undefined) => role === "admin";
+
+// Joint events (docs/CLIENT-PROTOCOL.md, section 8). Title and schedule are
+// server-readable like the calendar; the feed is end-to-end encrypted.
+
+export interface JointEvent {
+  id: string;
+  title: string;
+  status: "active" | "archived";
+  created_by_family: string | null;
+  created_at: string;
+}
+
+export interface JointScheduleItem {
+  id: string;
+  event_id: string;
+  title: string;
+  starts_at: string;
+  ends_at: string | null;
+  location: string;
+  notes: string;
+  created_by: string | null;
+}

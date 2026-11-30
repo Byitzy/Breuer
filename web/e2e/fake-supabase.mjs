@@ -8,7 +8,11 @@
 // step, post_mls_message (compare-and-set on the epoch, HTTP 409
 // epoch_conflict), claim_key_package (one-time packages consumed, the
 // last-resort package kept), publish_device_list / put_backup (no rollback),
-// welcomes, link requests, and the encrypted-media bucket rules.
+// welcomes, link requests, and the encrypted-media bucket rules. Joint
+// events (create, link codes, join/leave, remove, archive, the schedule and
+// its event_feed / event_chat groups) and the good-terms tracker
+// (family_settings, terms_entries with their audience rules, pair and
+// circle groups) follow the same migration.
 //
 // Used by the unit tests (src/lib/crypto/*.test.ts) and the browser check
 // (e2e/feed-e2e.mjs). Sign-in accepts any email with the code `otp`.
@@ -32,6 +36,13 @@ const TABLES = [
   "group_members",
   "mls_messages",
   "mls_welcomes",
+  "joint_events",
+  "joint_event_families",
+  "joint_event_members",
+  "joint_event_schedule",
+  "joint_event_links",
+  "family_settings",
+  "terms_entries",
 ];
 
 class HttpError extends Error {
@@ -51,6 +62,13 @@ function b64url(s) {
 
 function now() {
   return new Date().toISOString();
+}
+
+// Strictly increasing timestamps, so "newest" is well defined within a millisecond.
+let lastTick = 0;
+function tick() {
+  lastTick = Math.max(Date.now(), lastTick + 1);
+  return new Date(lastTick).toISOString();
 }
 
 function nowPlus(ms) {
@@ -92,6 +110,32 @@ function helpers(db) {
     const g = db.mls_groups.find((x) => x.id === gid);
     return !!g && g.kind === "family" && isFamilyAdmin(g.family_id, uid);
   };
+  const isJointEventMember = (eid, uid) => db.joint_event_members.some((m) => m.event_id === eid && m.user_id === uid);
+  const linkedFamilies = (eid) => db.joint_event_families.filter((f) => f.event_id === eid).map((f) => f.family_id);
+  const isLinkedFamilyMember = (eid, uid) => linkedFamilies(eid).some((fid) => isFamilyMember(fid, uid));
+  const isLinkedFamilyAdmin = (eid, uid) => linkedFamilies(eid).some((fid) => isFamilyAdmin(fid, uid));
+  const canSeeJointEvent = (eid, uid) => isJointEventMember(eid, uid) || isLinkedFamilyMember(eid, uid);
+  const eventActive = (eid) => db.joint_events.some((e) => e.id === eid && e.status === "active");
+  const canEditJointSchedule = (eid, uid) =>
+    eventActive(eid) &&
+    isJointEventMember(eid, uid) &&
+    linkedFamilies(eid).some((fid) => ["admin", "adult"].includes(familyRole(fid, uid)));
+  const termsTrackerEnabled = (fid) => db.family_settings.find((x) => x.family_id === fid)?.terms_tracker_enabled === true;
+  const termsAudienceOk = (aud, gid, fid, uid) => {
+    const g = gid ? db.mls_groups.find((x) => x.id === gid) : null;
+    switch (aud) {
+      case "self":
+        return gid === null || gid === undefined;
+      case "family":
+        return !!g && g.kind === "family" && g.family_id === fid;
+      case "pair":
+        return !!g && g.kind === "pair" && g.family_id === fid && isGroupMember(gid, uid);
+      case "circle":
+        return !!g && g.kind === "circle" && g.family_id === fid && g.owner_user_id === uid;
+      default:
+        return false;
+    }
+  };
   const storageGroupId = (name) => {
     const first = name.split("/")[0];
     return /^[0-9a-f-]{36}$/i.test(first) ? first : null;
@@ -108,8 +152,60 @@ function helpers(db) {
     ownsActiveDevice,
     deviceCanJoinGroup,
     isGroupFamilyAdmin,
+    isJointEventMember,
+    isLinkedFamilyMember,
+    isLinkedFamilyAdmin,
+    canSeeJointEvent,
+    eventActive,
+    canEditJointSchedule,
+    termsTrackerEnabled,
+    termsAudienceOk,
     storageGroupId,
   };
+}
+
+/** A new mls_groups row (every column of the real table). */
+function newGroup(fields) {
+  return {
+    id: randomUUID(),
+    epoch: 0,
+    family_id: null,
+    chat_id: null,
+    joint_event_id: null,
+    owner_user_id: null,
+    created_at: now(),
+    ...fields,
+  };
+}
+
+/** Deletes groups and everything that cascades from them. */
+function dropGroups(db, ids) {
+  const gone = new Set(ids);
+  if (!gone.size) return;
+  db.mls_groups = db.mls_groups.filter((g) => !gone.has(g.id));
+  db.group_members = db.group_members.filter((m) => !gone.has(m.group_id));
+  db.mls_messages = db.mls_messages.filter((m) => !gone.has(m.group_id));
+  db.mls_welcomes = db.mls_welcomes.filter((w) => !gone.has(w.group_id));
+  db.terms_entries = db.terms_entries.filter((t) => !gone.has(t.group_id));
+}
+
+/** Trigger sync_family_group_members (delete): out of the family's groups; own circle/pair groups and entries go. */
+function onFamilyMemberDeleted(db, family_id, user_id) {
+  const familyGroups = new Set(db.mls_groups.filter((g) => g.family_id === family_id).map((g) => g.id));
+  db.group_members = db.group_members.filter((gm) => !(gm.user_id === user_id && familyGroups.has(gm.group_id)));
+  dropGroups(
+    db,
+    db.mls_groups
+      .filter((g) => g.family_id === family_id && ["circle", "pair"].includes(g.kind) && g.owner_user_id === user_id)
+      .map((g) => g.id),
+  );
+  dropGroups(
+    db,
+    db.mls_groups
+      .filter((g) => g.family_id === family_id && g.kind === "pair" && db.group_members.filter((m) => m.group_id === g.id).length < 2)
+      .map((g) => g.id),
+  );
+  db.terms_entries = db.terms_entries.filter((t) => !(t.family_id === family_id && t.author_id === user_id));
 }
 
 // ---------------------------------------------------------------------------
@@ -188,6 +284,44 @@ function policies(db) {
       insert: (r, u) => r.sender_user === u && h.isGroupMember(r.group_id, u) && h.deviceCanJoinGroup(r.recipient_device, r.group_id),
       delete: (r, u) => h.ownsDevice(r.recipient_device, u),
     },
+    joint_events: {
+      select: (r, u) => h.canSeeJointEvent(r.id, u),
+    },
+    joint_event_families: {
+      select: (r, u) => h.canSeeJointEvent(r.event_id, u),
+    },
+    joint_event_members: {
+      select: (r, u) => h.canSeeJointEvent(r.event_id, u),
+    },
+    joint_event_schedule: {
+      select: (r, u) => h.canSeeJointEvent(r.event_id, u),
+      insert: (r, u) => r.created_by === u && h.canEditJointSchedule(r.event_id, u),
+      update: (r, u) => h.canEditJointSchedule(r.event_id, u),
+      delete: (r, u) => h.canEditJointSchedule(r.event_id, u),
+    },
+    joint_event_links: {
+      select: (r, u) => h.isLinkedFamilyAdmin(r.event_id, u),
+      delete: (r, u) => h.isLinkedFamilyAdmin(r.event_id, u),
+    },
+    family_settings: {
+      select: (r, u) => h.isFamilyMember(r.family_id, u),
+    },
+    terms_entries: {
+      select: (r, u) =>
+        h.termsTrackerEnabled(r.family_id) && (r.author_id === u || (r.audience !== "self" && h.isGroupMember(r.group_id, u))),
+      insert: (r, u) =>
+        r.author_id === u &&
+        h.isFamilyMember(r.family_id, u) &&
+        h.termsTrackerEnabled(r.family_id) &&
+        h.termsAudienceOk(r.audience, r.group_id, r.family_id, u),
+      // "using" (author) and "with check" (the new row) of the update policy
+      update: (r, u) =>
+        r.author_id === u &&
+        h.isFamilyMember(r.family_id, u) &&
+        h.termsTrackerEnabled(r.family_id) &&
+        h.termsAudienceOk(r.audience, r.group_id, r.family_id, u),
+      delete: (r, u) => r.author_id === u,
+    },
   };
 }
 
@@ -234,10 +368,42 @@ function withDefaults(table, row, uid) {
       r.created_by ??= uid;
       r.created_at = now();
       break;
+    case "joint_event_schedule":
+      r.id = id();
+      r.created_by ??= uid;
+      r.created_at = now();
+      r.ends_at ??= null;
+      r.location ??= "";
+      r.notes ??= "";
+      checkSchedule(r);
+      break;
+    case "terms_entries":
+      r.id = id();
+      r.author_id ??= uid;
+      r.group_id ??= null;
+      r.updated_at = tick();
+      checkTerms(r);
+      break;
     default:
       throw deny(`inserts into ${table} go through RPCs`);
   }
   return r;
+}
+
+function checkSchedule(r) {
+  const title = String(r.title ?? "");
+  if (title.length < 1 || title.length > 200) throw new HttpError(400, "23514", "check constraint (title)");
+  if (!r.starts_at || Number.isNaN(Date.parse(r.starts_at))) throw new HttpError(400, "23502", "starts_at is required");
+  if (r.ends_at && Date.parse(r.ends_at) < Date.parse(r.starts_at)) throw new HttpError(400, "23514", "check constraint (ends_at)");
+  if (String(r.location).length > 500 || String(r.notes).length > 5000) throw new HttpError(400, "23514", "check constraint");
+}
+
+function checkTerms(r) {
+  if (!["self", "pair", "family", "circle"].includes(r.audience)) throw new HttpError(400, "23514", "check constraint (audience)");
+  if ((r.audience === "self") !== (r.group_id === null)) throw new HttpError(400, "23514", "check constraint (group)");
+  if (typeof r.ciphertext !== "string" || !r.ciphertext.startsWith("\\x")) throw new HttpError(400, "22P02", "invalid bytea");
+  const n = (r.ciphertext.length - 2) / 2;
+  if (n < 1 || n > 65536) throw new HttpError(400, "23514", "check constraint (ciphertext)");
 }
 
 // Unique constraints checked on insert.
@@ -259,6 +425,16 @@ function guardUpdate(table, oldRow, newRow) {
     if (oldRow.revoked_at && newRow.revoked_at !== oldRow.revoked_at) throw deny("a revoked device stays revoked");
   }
   if (table === "link_requests" && newRow.expires_at > nowPlus(10 * 60_000 + 1000)) throw deny();
+  if (table === "joint_event_schedule") {
+    for (const c of ["id", "event_id"]) if (newRow[c] !== oldRow[c]) throw deny();
+    checkSchedule(newRow);
+  }
+  if (table === "terms_entries") {
+    for (const c of ["id", "author_id", "family_id"]) if (newRow[c] !== oldRow[c]) throw deny();
+    newRow.group_id ??= null;
+    checkTerms(newRow);
+    newRow.updated_at = tick(); // trigger: touch_terms_entry
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -281,7 +457,119 @@ function rpcs(db) {
     return true;
   }
 
+  function addJointEventMember(event_id, user_id) {
+    if (h.isJointEventMember(event_id, user_id)) return;
+    db.joint_event_members.push({ event_id, user_id, added_at: now() });
+    // trigger: sync_joint_event_group_members
+    for (const g of db.mls_groups.filter((x) => x.joint_event_id === event_id && ["event_feed", "event_chat"].includes(x.kind))) {
+      if (!h.isGroupMember(g.id, user_id)) db.group_members.push({ group_id: g.id, user_id, added_at: now() });
+    }
+  }
+
+  function removeJointEventMember(event_id, user_id) {
+    db.joint_event_members = db.joint_event_members.filter((m) => !(m.event_id === event_id && m.user_id === user_id));
+    const groups = new Set(
+      db.mls_groups.filter((x) => x.joint_event_id === event_id && ["event_feed", "event_chat"].includes(x.kind)).map((g) => g.id),
+    );
+    db.group_members = db.group_members.filter((gm) => !(gm.user_id === user_id && groups.has(gm.group_id)));
+  }
+
+  const archived = () => deny("event_archived");
+  const bad = (msg) => new HttpError(400, "22023", msg);
+
   return {
+    create_joint_event(uid, { fid, event_title }) {
+      if (!h.isFamilyAdmin(fid, uid)) throw deny("only family admins can create joint events");
+      const title = String(event_title ?? "").trim();
+      if (title.length < 1 || title.length > 200) throw new HttpError(400, "23514", "check constraint");
+      const e = { id: randomUUID(), title, status: "active", created_by_family: fid, created_by: uid, created_at: now() };
+      db.joint_events.push(e);
+      // trigger: on_joint_event_created
+      db.mls_groups.push(newGroup({ kind: "event_feed", joint_event_id: e.id }), newGroup({ kind: "event_chat", joint_event_id: e.id }));
+      db.joint_event_families.push({ event_id: e.id, family_id: fid, linked_by: uid, linked_at: now() });
+      addJointEventMember(e.id, uid);
+      return e.id;
+    },
+    create_joint_event_link(uid, { eid }) {
+      if (!h.isLinkedFamilyAdmin(eid, uid)) throw deny("only admins of a linked family can invite another family");
+      if (!h.eventActive(eid)) throw archived();
+      const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+      let code;
+      do {
+        code = Array.from({ length: 8 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
+      } while (db.joint_event_links.some((l) => l.code === code));
+      db.joint_event_links.push({ code, event_id: eid, created_by: uid, expires_at: nowPlus(14 * 86_400_000), used_at: null, created_at: now() });
+      return code;
+    },
+    accept_joint_event_link(uid, { link_code, fid }) {
+      if (!h.isFamilyAdmin(fid, uid)) throw deny("only family admins can link a family to an event");
+      const lnk = db.joint_event_links.find((l) => l.code === String(link_code ?? "").trim().toUpperCase());
+      if (!lnk || lnk.used_at || lnk.expires_at < now()) throw bad("link code is invalid or expired");
+      if (!h.eventActive(lnk.event_id)) throw archived();
+      if (db.joint_event_families.some((f) => f.event_id === lnk.event_id && f.family_id === fid)) {
+        throw bad("family is already linked to this event");
+      }
+      lnk.used_at = now();
+      db.joint_event_families.push({ event_id: lnk.event_id, family_id: fid, linked_by: uid, linked_at: now() });
+      return lnk.event_id;
+    },
+    join_joint_event(uid, { eid }) {
+      if (!h.isLinkedFamilyMember(eid, uid)) throw deny("only members of a linked family can join");
+      if (!h.eventActive(eid)) throw archived();
+      addJointEventMember(eid, uid);
+    },
+    leave_joint_event(uid, { eid }) {
+      need(uid);
+      removeJointEventMember(eid, uid);
+    },
+    remove_joint_event_member(uid, { eid, member }) {
+      if (!h.isLinkedFamilyAdmin(eid, uid)) throw deny("only admins of a linked family can remove people");
+      removeJointEventMember(eid, member);
+    },
+    archive_joint_event(uid, { eid }) {
+      if (!h.isLinkedFamilyAdmin(eid, uid)) throw deny("only admins of a linked family can archive the event");
+      const e = db.joint_events.find((x) => x.id === eid);
+      if (e) e.status = "archived";
+    },
+    set_terms_tracker(uid, { fid, enabled }) {
+      if (!h.isFamilyAdmin(fid, uid)) throw deny("only family admins can change this setting");
+      const row = db.family_settings.find((x) => x.family_id === fid);
+      const next = { family_id: fid, terms_tracker_enabled: enabled === true, updated_by: uid, updated_at: now() };
+      if (row) Object.assign(row, next);
+      else db.family_settings.push(next);
+    },
+    create_circle_group(uid, { fid }) {
+      if (!h.isFamilyMember(fid, uid) || !h.termsTrackerEnabled(fid)) throw deny("the tracker is not enabled for you in this family");
+      let g = db.mls_groups.find((x) => x.kind === "circle" && x.family_id === fid && x.owner_user_id === uid);
+      if (!g) {
+        g = newGroup({ kind: "circle", family_id: fid, owner_user_id: uid });
+        db.mls_groups.push(g);
+      }
+      if (!h.isGroupMember(g.id, uid)) db.group_members.push({ group_id: g.id, user_id: uid, added_at: now() });
+      return g.id;
+    },
+    set_circle_members(uid, { p_group, user_ids }) {
+      const g = db.mls_groups.find((x) => x.id === p_group);
+      if (!g || g.kind !== "circle" || g.owner_user_id !== uid) throw deny("not your circle");
+      const wanted = Array.isArray(user_ids) ? user_ids : [];
+      if (wanted.some((u) => !u || !h.isFamilyMember(g.family_id, u))) throw deny("circle members must belong to the family");
+      db.group_members = db.group_members.filter((m) => !(m.group_id === p_group && m.user_id !== uid && !wanted.includes(m.user_id)));
+      for (const u of [...wanted, uid]) {
+        if (!h.isGroupMember(p_group, u)) db.group_members.push({ group_id: p_group, user_id: u, added_at: now() });
+      }
+    },
+    create_pair_group(uid, { fid, other }) {
+      if (!h.isFamilyMember(fid, uid) || !h.termsTrackerEnabled(fid)) throw deny("the tracker is not enabled for you in this family");
+      if (!other || other === uid || !h.isFamilyMember(fid, other)) throw deny("the other person must belong to the family");
+      const g = db.mls_groups.find(
+        (x) => x.kind === "pair" && x.family_id === fid && h.isGroupMember(x.id, uid) && h.isGroupMember(x.id, other),
+      );
+      if (g) return g.id;
+      const ng = newGroup({ kind: "pair", family_id: fid, owner_user_id: uid });
+      db.mls_groups.push(ng);
+      db.group_members.push({ group_id: ng.id, user_id: uid, added_at: now() }, { group_id: ng.id, user_id: other, added_at: now() });
+      return ng.id;
+    },
     create_family(uid, { family_name }) {
       need(uid);
       const name = String(family_name ?? "").trim();
@@ -289,7 +577,7 @@ function rpcs(db) {
       const f = { id: randomUUID(), name, created_by: uid, created_at: now() };
       db.families.push(f);
       // trigger: on_family_created
-      db.mls_groups.push({ id: randomUUID(), kind: "family", epoch: 0, family_id: f.id, created_at: now() });
+      db.mls_groups.push(newGroup({ kind: "family", family_id: f.id }));
       addFamilyMember(f.id, uid, "admin");
       return f;
     },
@@ -368,6 +656,7 @@ function rpcs(db) {
       const d = db.devices.find((x) => x.id === p_sender_device && x.user_id === uid && !x.revoked_at);
       if (!d) throw deny("sender device is not yours or is revoked");
       if (d.platform === "web" && (g.kind === "chat" || g.kind === "event_chat")) throw deny("chats are phones only");
+      if (p_kind === "application" && g.joint_event_id && !h.eventActive(g.joint_event_id)) throw deny("event_archived");
       if (Number(p_epoch) !== g.epoch) {
         throw new HttpError(409, "PT409", "epoch_conflict", `current epoch is ${g.epoch}`);
       }
@@ -688,11 +977,7 @@ export async function startFakeSupabase({ port = 0, otp = "123456", db = createF
       const targets = filterRows(visible(), params).filter((r) => p.delete?.(r, uid));
       db[table] = db[table].filter((r) => !targets.includes(r));
       if (table === "family_members") {
-        for (const t of targets) {
-          db.group_members = db.group_members.filter(
-            (gm) => !(gm.user_id === t.user_id && db.mls_groups.some((g) => g.id === gm.group_id && g.family_id === t.family_id)),
-          );
-        }
+        for (const t of targets) onFamilyMemberDeleted(db, t.family_id, t.user_id);
       }
       return representation ? reply(targets) : send(res, 204);
     }
@@ -730,7 +1015,8 @@ export async function startFakeSupabase({ port = 0, otp = "123456", db = createF
       for (const n of prefixes) {
         const key = `${bucket}/${n}`;
         const obj = db.storage.get(key);
-        if (obj && obj.owner === uid) {
+        const gid = h.storageGroupId(n);
+        if (obj && (obj.owner === uid || (bucket === "encrypted-media" && h.isGroupFamilyAdmin(gid, uid)))) {
           db.storage.delete(key);
           removed.push({ name: n });
         }

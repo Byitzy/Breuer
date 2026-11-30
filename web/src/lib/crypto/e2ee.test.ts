@@ -124,13 +124,24 @@ describe("backup history", () => {
       post: { v: 1, type: "post", id: post.id, body: "hello", attachments: [], sent_at: post.sentAt },
     });
     expect(raw.deleted).toEqual([7]);
-    expect(decodeHistory(bytes)).toEqual({ posts: [post], deleted: [7] });
+    expect(raw.terms_keys).toEqual({});
+    expect(decodeHistory(bytes)).toEqual({ posts: [post], deleted: [7], termsKeys: {} });
+  });
+
+  it("keeps tracker keys under terms_keys and skips invalid ones", () => {
+    const entry = "4b3c1b8e-1d2a-4f5e-9a7b-112233445566";
+    const key = Buffer.alloc(77, 3).toString("base64");
+    const bytes = encodeHistory([], [], { [entry]: key });
+    expect(JSON.parse(new TextDecoder().decode(bytes)).terms_keys).toEqual({ [entry]: key });
+    expect(decodeHistory(bytes)?.termsKeys).toEqual({ [entry]: key });
+    const junk = utf8.encode(JSON.stringify({ v: 1, posts: [], terms_keys: { [entry]: "AAAA", "not-a-uuid": key } }));
+    expect(decodeHistory(junk)?.termsKeys).toEqual({});
   });
 
   it("reads flat entries, skips invalid posts, and accepts an empty history", () => {
     const flat = utf8.encode(JSON.stringify({ v: 1, posts: [post, { ...post, messageId: "x" }] }));
     expect(decodeHistory(flat)?.posts).toEqual([post]);
-    expect(decodeHistory(new Uint8Array())).toEqual({ posts: [], deleted: [] });
+    expect(decodeHistory(new Uint8Array())).toEqual({ posts: [], deleted: [], termsKeys: {} });
     expect(decodeHistory(utf8.encode('{"v":2}'))).toBeNull();
   });
 });

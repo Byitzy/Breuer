@@ -144,3 +144,16 @@ export function relativeTime(iso: string, now = new Date()): RelativeTime {
   if (dayKey(d) === dayKey(new Date(now.getTime() - 86400000))) return { kind: "yesterday" };
   return { kind: "date", date: d };
 }
+
+/** Value for <input type="datetime-local"> / "date" in local time. */
+export function localInput(d: Date, dateOnly = false) {
+  const p = (n: number) => String(n).padStart(2, "0");
+  const date = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  return dateOnly ? date : `${date}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/** Parses an <input> value in local time. */
+export function parseLocal(value: string, dateOnly: boolean): Date {
+  // new Date("YYYY-MM-DD") would be UTC; add a time so it's parsed as local.
+  return new Date(dateOnly ? `${value}T00:00` : value);
+}

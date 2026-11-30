@@ -12,8 +12,11 @@ import { useI18n } from "@/lib/i18n/I18nProvider";
 const tabs = [
   { href: "/feed", label: "tab_feed" },
   { href: "/calendar", label: "tab_calendar" },
+  { href: "/events", label: "tab_events" },
   { href: "/family", label: "tab_family" },
 ] as const;
+
+const isActive = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
 export default function MainLayout({ children }: { children: React.ReactNode }) {
   const { loading, session, memberships, currentFamilyId, setCurrentFamilyId } = useApp();
@@ -76,9 +79,9 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
               <Link
                 key={tab.href}
                 href={tab.href}
-                aria-current={pathname === tab.href ? "page" : undefined}
+                aria-current={isActive(pathname, tab.href) ? "page" : undefined}
                 className={`rounded-xl px-3 py-2 font-medium ${
-                  pathname === tab.href ? "bg-accent-soft text-ink" : "text-muted hover:text-ink"
+                  isActive(pathname, tab.href) ? "bg-accent-soft text-ink" : "text-muted hover:text-ink"
                 }`}
               >
                 {t(tab.label)}
@@ -100,9 +103,9 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
           <Link
             key={tab.href}
             href={tab.href}
-            aria-current={pathname === tab.href ? "page" : undefined}
+            aria-current={isActive(pathname, tab.href) ? "page" : undefined}
             className={`flex min-h-14 flex-1 items-center justify-center font-medium ${
-              pathname === tab.href ? "text-accent" : "text-muted"
+              isActive(pathname, tab.href) ? "text-accent" : "text-muted"
             }`}
           >
             {t(tab.label)}

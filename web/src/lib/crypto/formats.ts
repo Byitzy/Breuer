@@ -126,3 +126,80 @@ export function parsePost(plaintext: Uint8Array, groupId: string): PostContent |
 export function encodePost(p: PostContent): Uint8Array {
   return utf8.encode(JSON.stringify(p));
 }
+
+// ---------------------------------------------------------------------------
+// Good-terms tracker (docs/CLIENT-PROTOCOL.md, section 9)
+// ---------------------------------------------------------------------------
+
+export const TERMS_STATUSES = ["great", "fine", "cool", "not_talking", "complicated"] as const;
+export type TermsStatus = (typeof TERMS_STATUSES)[number];
+/** Statuses that put someone in the author's "people I'm on good terms with" circle. */
+export const GOOD_TERMS: readonly TermsStatus[] = ["great", "fine"];
+export const MAX_TERMS_NOTE = 2000;
+
+export interface TermsContent {
+  v: 1;
+  type: "terms";
+  entry_id: string;
+  subject_user: string;
+  status: TermsStatus;
+  note: string;
+  since: string;
+}
+
+function parseJson(plaintext: Uint8Array): Record<string, unknown> | null {
+  try {
+    const raw = JSON.parse(utf8.decode(plaintext));
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Parses a decrypted tracker entry; null for anything else. */
+export function parseTermsEntry(plaintext: Uint8Array): TermsContent | null {
+  const p = parseJson(plaintext);
+  if (!p || p.v !== 1 || p.type !== "terms" || !isUuid(p.entry_id) || !isUuid(p.subject_user)) return null;
+  if (typeof p.status !== "string" || !(TERMS_STATUSES as readonly string[]).includes(p.status)) return null;
+  const note = p.note ?? "";
+  if (typeof note !== "string" || note.length > MAX_TERMS_NOTE) return null;
+  const since = p.since ?? "";
+  if (typeof since !== "string" || (since !== "" && !/^\d{4}-\d{2}-\d{2}$/.test(since))) return null;
+  return {
+    v: 1,
+    type: "terms",
+    entry_id: p.entry_id.toLowerCase(),
+    subject_user: p.subject_user.toLowerCase(),
+    status: p.status as TermsStatus,
+    note,
+    since,
+  };
+}
+
+export function encodeTermsEntry(e: TermsContent): Uint8Array {
+  return utf8.encode(JSON.stringify(e));
+}
+
+export interface TermsKeyContent {
+  v: 1;
+  type: "terms_key";
+  entry_id: string;
+  /** base64 of the AttachmentKey bytes */
+  key: string;
+}
+
+/** Parses a decrypted `terms_key` application message; null for anything else. */
+export function parseTermsKey(plaintext: Uint8Array): TermsKeyContent | null {
+  const p = parseJson(plaintext);
+  if (!p || p.v !== 1 || p.type !== "terms_key" || !isUuid(p.entry_id) || typeof p.key !== "string") return null;
+  try {
+    if (fromBase64(p.key).length !== 77) return null;
+  } catch {
+    return null;
+  }
+  return { v: 1, type: "terms_key", entry_id: p.entry_id.toLowerCase(), key: p.key };
+}
+
+export function encodeTermsKey(k: TermsKeyContent): Uint8Array {
+  return utf8.encode(JSON.stringify(k));
+}

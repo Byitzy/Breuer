@@ -1,6 +1,11 @@
-// The web client of docs/CLIENT-PROTOCOL.md, sections 1 to 5: device setup,
-// group founding, membership reconciliation, receiving, and the encrypted
-// family feed. One instance per signed-in user in this browser.
+// The web client of docs/CLIENT-PROTOCOL.md, sections 1 to 5, 8 and 9:
+// device setup, group founding, membership reconciliation, receiving, the
+// encrypted family feed, joint-event feeds and the good-terms tracker. One
+// instance per signed-in user in this browser. It never joins chat groups.
+//
+// A "scope" names one encrypted group the web app shows: a family id (the
+// family group), `event:<joint event id>` (a joint event's feed) or
+// `group:<mls group id>` (a pair or circle group of the tracker).
 //
 // Every operation that touches the MLS device state runs under one lock
 // (in this tab, and across tabs through the Web Locks API when the browser
@@ -9,19 +14,26 @@
 // ciphertext.
 
 import type { DeviceEntry, DeviceList, GroupMember, WebDevice, WebLinkRequester } from "./pkg/breuer_crypto.js";
-import { bytesEqual, concatBytes, fromBase64, toBase64, utf8, uuidToBytes } from "./bytes";
+import { bytesEqual, concatBytes, fromBase64, isUuid, toBase64, utf8, uuidToBytes } from "./bytes";
 import {
   decodeLinkCode,
   decodePublishedList,
   encodeLinkCode,
   encodePost,
   encodePublishedList,
+  encodeTermsEntry,
+  encodeTermsKey,
+  GOOD_TERMS,
   parsePost,
+  parseTermsEntry,
+  parseTermsKey,
   type PostAttachment,
   type PostContent,
+  type TermsContent,
+  type TermsStatus,
 } from "./formats";
 import type { KV } from "./kv";
-import { ConflictError, type MessageRow, type ServerApi } from "./server";
+import { ConflictError, type GroupRow, type MessageRow, type ServerApi, type TermsAudience, type TermsRow } from "./server";
 import type { SecretBox } from "./vault";
 import type { CryptoModule } from "./wasm";
 
@@ -52,6 +64,8 @@ export type SetupStatus = "new" | "untrusted" | "ready";
 export type GroupStatus =
   | { kind: "loading" }
   | { kind: "waiting" }
+  /** the caller is not in this group's audience (e.g. has not joined the event) */
+  | { kind: "not_member" }
   | { kind: "ready"; unauthorized: boolean }
   | { kind: "error"; message: string };
 
@@ -130,7 +144,9 @@ export class E2EEError extends Error {
       | "not_in_group"
       | "group_untrusted"
       | "busy"
-      | "not_allowed",
+      | "not_allowed"
+      | "archived"
+      | "invalid",
   ) {
     super(reason);
     this.name = "E2EEError";
@@ -138,6 +154,48 @@ export class E2EEError extends Error {
 }
 
 const memberKey = (userId: string, deviceId: string) => `${userId}/${deviceId}`;
+
+/** Scope of a joint event's encrypted feed. */
+export const eventScope = (eventId: string) => `event:${eventId}`;
+/** Scope of a tracker pair or circle group. */
+export const groupScope = (groupId: string) => `group:${groupId}`;
+
+/** The scope the web app uses for a group it may be in; null for chat groups (phones only). */
+export function scopeOfGroup(g: Pick<GroupRow, "id" | "kind" | "family_id" | "joint_event_id">): string | null {
+  if (g.kind === "family" && g.family_id) return g.family_id;
+  if (g.kind === "event_feed" && g.joint_event_id) return eventScope(g.joint_event_id);
+  if (g.kind === "pair" || g.kind === "circle") return groupScope(g.id);
+  return null;
+}
+
+/** A tracker entry as this device sees it. */
+export interface TermsEntryView {
+  id: string;
+  author: string;
+  familyId: string;
+  audience: TermsAudience;
+  groupId: string | null;
+  updatedAt: string;
+  /** null while this device holds no key that opens it */
+  content: TermsContent | null;
+}
+
+export interface TermsInput {
+  /** set to update an existing entry of this person */
+  id?: string;
+  subject: string;
+  status: TermsStatus;
+  note: string;
+  /** YYYY-MM-DD or "" */
+  since: string;
+  audience: TermsAudience;
+}
+
+interface StoredTermsKey {
+  key: string;
+  /** MLS-authenticated sender of the key, null when it came from the backup */
+  sender: string | null;
+}
 const pad = (n: number) => String(n).padStart(16, "0");
 
 export class E2EE {
@@ -159,8 +217,8 @@ export class E2EE {
   private loadedVersion = -1;
   private chain: Promise<unknown> = Promise.resolve();
 
-  private families = new Map<string, string>(); // family id -> group id
-  private groupStatus = new Map<string, GroupStatus>(); // family id -> status
+  private scopes = new Map<string, string>(); // scope -> group id
+  private groupStatus = new Map<string, GroupStatus>(); // scope -> status
   private listeners = new Set<() => void>();
   private postsVersion = 0;
 
@@ -216,14 +274,15 @@ export class E2EE {
     return this.device?.deviceId() ?? null;
   }
 
-  familyStatus(familyId: string): GroupStatus {
-    return this.groupStatus.get(familyId) ?? { kind: "loading" };
+  /** Status of a scope's group (a family id, `event:<id>` or `group:<id>`). */
+  familyStatus(scope: string): GroupStatus {
+    return this.groupStatus.get(scope) ?? { kind: "loading" };
   }
 
-  private setFamilyStatus(familyId: string, s: GroupStatus) {
-    const old = this.groupStatus.get(familyId);
+  private setFamilyStatus(scope: string, s: GroupStatus) {
+    const old = this.groupStatus.get(scope);
     if (JSON.stringify(old) !== JSON.stringify(s)) {
-      this.groupStatus.set(familyId, s);
+      this.groupStatus.set(scope, s);
       this.notify();
     }
   }
@@ -632,7 +691,7 @@ export class E2EE {
       if (deviceId === this.dev().deviceId()) throw new E2EEError("not_allowed");
       await this.server.revokeDevice(deviceId);
       await this.publishOwnList((entries) => entries.filter((e) => e.deviceId !== deviceId));
-      for (const gid of this.families.values()) this.requestReconcile(gid, true);
+      for (const gid of this.scopes.values()) this.requestReconcile(gid, true);
     });
   }
 
@@ -674,7 +733,7 @@ export class E2EE {
           // Sealed with an older recovery code: nothing to merge.
         }
       }
-      const history = encodeHistory(await this.allPosts(), await this.deletedIds());
+      const history = encodeHistory(await this.allPosts(), await this.deletedIds(), await this.allTermsKeys());
       const blob = this.device.sealBackup(backupKey, history);
       const version = (current?.version ?? 0) + 1;
       try {
@@ -701,6 +760,7 @@ export class E2EE {
   private async importHistory(history: Uint8Array) {
     const parsed = decodeHistory(history);
     if (!parsed) return;
+    for (const [entryId, key] of Object.entries(parsed.termsKeys)) await this.addTermsKey(entryId, key, null);
     await this.markDeleted(parsed.deleted);
     const deleted = new Set(await this.deletedIds());
     let changed = 0;
@@ -763,21 +823,48 @@ export class E2EE {
     await this.kv.set(this.k(`group/${gid}`), m);
   }
 
-  /** Brings one family's group up to date: welcomes, founding, catch-up. */
-  syncFamily(familyId: string): Promise<GroupStatus> {
-    return this.run(() => this.syncFamilyLocked(familyId));
+  /** Brings one scope's group up to date: welcomes, founding, catch-up. */
+  syncFamily(scope: string): Promise<GroupStatus> {
+    return this.run(() => this.syncFamilyLocked(scope));
   }
 
-  private async syncFamilyLocked(familyId: string): Promise<GroupStatus> {
+  /** Same as syncFamily, for a joint event's feed. */
+  syncEvent(eventId: string): Promise<GroupStatus> {
+    return this.syncFamily(eventScope(eventId));
+  }
+
+  private async resolveScope(scope: string): Promise<{ id: string; epoch: number } | null> {
+    if (scope.startsWith("event:")) return this.server.getEventFeedGroup(scope.slice("event:".length));
+    if (scope.startsWith("group:")) {
+      const g = await this.server.getGroup(scope.slice("group:".length));
+      return g && (g.kind === "pair" || g.kind === "circle") ? { id: g.id, epoch: g.epoch } : null;
+    }
+    return this.server.getFamilyGroup(scope);
+  }
+
+  private async syncFamilyLocked(scope: string): Promise<GroupStatus> {
+    const familyId = scope;
     if (this.status !== "ready" || !this.device) {
       const s: GroupStatus = { kind: "waiting" };
       this.setFamilyStatus(familyId, s);
       return s;
     }
     try {
-      const g = await this.server.getFamilyGroup(familyId);
-      if (!g) throw new Error("no family group");
-      this.families.set(familyId, g.id);
+      const g = await this.resolveScope(scope);
+      if (!g) {
+        // Not (or no longer) in this group's audience: forget the local group.
+        const old = this.scopes.get(scope);
+        this.scopes.delete(scope);
+        if (old && this.hasGroup(uuidToBytes(old))) {
+          this.dev().deleteGroup(uuidToBytes(old));
+          await this.save();
+          await this.setGroupMeta(old, { lastSeenId: 0, joinedEpoch: 0, unauthorized: [] });
+        }
+        const s: GroupStatus = { kind: "not_member" };
+        this.setFamilyStatus(scope, s);
+        return s;
+      }
+      this.scopes.set(familyId, g.id);
       const gidB = uuidToBytes(g.id);
       await this.processWelcomes();
       if (!this.isActive(gidB) && g.epoch === 0) {
@@ -960,6 +1047,8 @@ export class E2EE {
   }
 
   private async storeIncoming(gid: string, row: MessageRow, plaintext: Uint8Array, sender: string, senderDevice: string) {
+    const termsKey = parseTermsKey(plaintext);
+    if (termsKey) return this.addTermsKey(termsKey.entry_id, termsKey.key, sender);
     const content = parsePost(plaintext, gid);
     if (!content) return false;
     const post: StoredPost = {
@@ -994,8 +1083,8 @@ export class E2EE {
     const meta = await this.groupMeta(gid);
     meta.unauthorized = await this.unauthorizedOf(this.dev().groupMembers(gidB));
     await this.setGroupMeta(gid, meta);
-    for (const [fid, g] of this.families) {
-      if (g === gid) this.setFamilyStatus(fid, { kind: "ready", unauthorized: meta.unauthorized.length > 0 });
+    for (const [scope, g] of this.scopes) {
+      if (g === gid) this.setFamilyStatus(scope, { kind: "ready", unauthorized: meta.unauthorized.length > 0 });
     }
   }
 
@@ -1021,9 +1110,9 @@ export class E2EE {
   }
 
   /** Runs one reconciliation now (tests, and the periodic timer after its random wait). */
-  reconcile(familyId: string): Promise<"done" | "conflict" | "skipped"> {
+  reconcile(scope: string): Promise<"done" | "conflict" | "skipped"> {
     return this.run(async () => {
-      const gid = this.families.get(familyId);
+      const gid = this.scopes.get(scope);
       if (!gid || !this.isActive(uuidToBytes(gid))) return "skipped";
       await this.catchUp(gid);
       return this.reconcileLocked(gid);
@@ -1142,16 +1231,44 @@ export class E2EE {
   // Section 5: the encrypted feed
   // ---------------------------------------------------------------------
 
-  private familyGroup(familyId: string): string {
-    const gid = this.families.get(familyId);
+  private familyGroup(scope: string): string {
+    const gid = this.scopes.get(scope);
     if (!gid) throw new E2EEError("not_in_group");
     return gid;
   }
 
-  /** Encrypts and uploads the photos, then posts the encrypted post. */
-  async sendPost(familyId: string, body: string, photos: { full: Photo; thumb: Photo }[]): Promise<StoredPost> {
+  /**
+   * Encrypts and posts one application message in a group this device is
+   * active in, catching up first (and again after an epoch conflict).
+   */
+  private async postApplicationLocked(gid: string, plaintext: Uint8Array): Promise<{ id: number; deviceId: string }> {
+    const gidB = uuidToBytes(gid);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      if (!this.isActive(gidB)) throw new E2EEError("not_in_group");
+      await this.recoverPending(gid);
+      await this.catchUp(gid);
+      if (!this.isActive(gidB)) throw new E2EEError("not_in_group");
+      if ((await this.groupMeta(gid)).unauthorized.length) throw new E2EEError("group_untrusted");
+      const device = this.dev();
+      const epoch = Number(device.groupEpoch(gidB));
+      const ciphertext = device.encryptMessage(gidB, plaintext);
+      await this.save();
+      try {
+        const r = await this.server.postMessage(gid, epoch, "application", ciphertext, device.deviceId());
+        return { id: r.id, deviceId: device.deviceId() };
+      } catch (e) {
+        if (e instanceof ConflictError) continue;
+        if (e instanceof Error && e.message.includes("event_archived")) throw new E2EEError("archived");
+        throw e;
+      }
+    }
+    throw new E2EEError("busy");
+  }
+
+  /** Encrypts and uploads the photos, then posts the encrypted post (family or event feed). */
+  async sendPost(scope: string, body: string, photos: { full: Photo; thumb: Photo }[]): Promise<StoredPost> {
     if (this.status !== "ready") throw new E2EEError("not_ready");
-    const gid = this.familyGroup(familyId);
+    const gid = this.familyGroup(scope);
     const attachments: PostAttachment[] = [];
     const uploaded: string[] = [];
     try {
@@ -1185,42 +1302,23 @@ export class E2EE {
       const plaintext = encodePost(content);
       if (!parsePost(plaintext, gid)) throw new Error("invalid post");
       return await this.run(async () => {
-        const gidB = uuidToBytes(gid);
-        for (let attempt = 0; attempt < 5; attempt++) {
-          if (!this.isActive(gidB)) throw new E2EEError("not_in_group");
-          await this.recoverPending(gid);
-          await this.catchUp(gid);
-          if (!this.isActive(gidB)) throw new E2EEError("not_in_group");
-          if ((await this.groupMeta(gid)).unauthorized.length) throw new E2EEError("group_untrusted");
-          const device = this.dev();
-          const epoch = Number(device.groupEpoch(gidB));
-          const ciphertext = device.encryptMessage(gidB, plaintext);
-          await this.save();
-          let r;
-          try {
-            r = await this.server.postMessage(gid, epoch, "application", ciphertext, device.deviceId());
-          } catch (e) {
-            if (e instanceof ConflictError) continue;
-            throw e;
-          }
-          const post: StoredPost = {
-            groupId: gid,
-            messageId: r.id,
-            id: content.id,
-            author: this.userId,
-            authorDevice: device.deviceId(),
-            body,
-            attachments,
-            sentAt: content.sent_at,
-            createdAt: new Date().toISOString(),
-          };
-          await this.kv.set(this.k(`post/${gid}/${pad(r.id)}`), await this.box.seal(utf8.encode(JSON.stringify(post))));
-          this.postsVersion++;
-          this.notify();
-          this.scheduleBackup();
-          return post;
-        }
-        throw new E2EEError("busy");
+        const r = await this.postApplicationLocked(gid, plaintext);
+        const post: StoredPost = {
+          groupId: gid,
+          messageId: r.id,
+          id: content.id,
+          author: this.userId,
+          authorDevice: r.deviceId,
+          body,
+          attachments,
+          sentAt: content.sent_at,
+          createdAt: new Date().toISOString(),
+        };
+        await this.kv.set(this.k(`post/${gid}/${pad(r.id)}`), await this.box.seal(utf8.encode(JSON.stringify(post))));
+        this.postsVersion++;
+        this.notify();
+        this.scheduleBackup();
+        return post;
       });
     } catch (e) {
       if (uploaded.length) await this.server.removeMedia(uploaded).catch(() => undefined);
@@ -1240,9 +1338,9 @@ export class E2EE {
     return out;
   }
 
-  /** Decrypted posts of a family, newest first, `limit` at a time. */
-  async listPosts(familyId: string, opts: { beforeMessageId?: number; limit: number }): Promise<{ posts: StoredPost[]; more: boolean }> {
-    const gid = this.families.get(familyId);
+  /** Decrypted posts of a scope (family or event feed), newest first, `limit` at a time. */
+  async listPosts(scope: string, opts: { beforeMessageId?: number; limit: number }): Promise<{ posts: StoredPost[]; more: boolean }> {
+    const gid = this.scopes.get(scope);
     if (!gid) return { posts: [], more: false };
     const prefix = this.k(`post/${gid}/`);
     let entries = (await this.kv.entries<Uint8Array>(prefix)).reverse();
@@ -1263,8 +1361,8 @@ export class E2EE {
   }
 
   /** Drops local posts whose server row is gone (deleted on another device). */
-  async pruneDeleted(familyId: string, posts: StoredPost[]): Promise<number> {
-    const gid = this.families.get(familyId);
+  async pruneDeleted(scope: string, posts: StoredPost[]): Promise<number> {
+    const gid = this.scopes.get(scope);
     if (!gid || !posts.length) return 0;
     const alive = await this.server.existingMessageIds(gid, posts.map((p) => p.messageId));
     const gone = posts.filter((p) => !alive.has(p.messageId));
@@ -1299,10 +1397,250 @@ export class E2EE {
   }
 
   // ---------------------------------------------------------------------
+  // Section 9: the good-terms tracker
+  //
+  // Each entry is encrypted like an attachment (a fresh key per version).
+  // The key stays in the author's backup ("terms_keys") and, for every
+  // audience but "only me", travels as a `terms_key` application message in
+  // the audience's group: the pair group, the family group, or the author's
+  // circle group, which follows the author's great/fine entries.
+  // ---------------------------------------------------------------------
+
+  private async termsKeys(entryId: string): Promise<StoredTermsKey[]> {
+    const sealed = await this.kv.get<Uint8Array>(this.k(`termskey/${entryId}`));
+    if (!sealed) return [];
+    try {
+      const list = JSON.parse(utf8.decode(await this.box.open(sealed)));
+      return Array.isArray(list) ? (list as StoredTermsKey[]) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** Remembers a key for an entry (newest first; a few older ones are kept while the row catches up). */
+  private async addTermsKey(entryId: string, key: string, sender: string | null): Promise<boolean> {
+    if (!isUuid(entryId)) return false;
+    const id = entryId.toLowerCase();
+    const list = await this.termsKeys(id);
+    const existing = list.find((k) => k.key === key);
+    if (existing) {
+      if (existing.sender || !sender) return false;
+      existing.sender = sender;
+    }
+    const next = existing ? list : [{ key, sender }, ...list].slice(0, 8);
+    await this.kv.set(this.k(`termskey/${id}`), await this.box.seal(utf8.encode(JSON.stringify(next))));
+    return true;
+  }
+
+  /** The newest key of every entry, for the backup. */
+  private async allTermsKeys(): Promise<Record<string, string>> {
+    const out: Record<string, string> = {};
+    const prefix = this.k("termskey/");
+    for (const [key] of await this.kv.entries<Uint8Array>(prefix)) {
+      const id = key.slice(prefix.length);
+      const keys = await this.termsKeys(id);
+      if (keys.length) out[id] = keys[0].key;
+    }
+    return out;
+  }
+
+  /** Opens a row with a key this device holds; checks the entry id and, when known, the key's sender. */
+  private async openTermsRow(row: TermsRow): Promise<TermsContent | null> {
+    for (const k of await this.termsKeys(row.id)) {
+      if (k.sender && k.sender !== row.author_id) continue;
+      try {
+        const content = parseTermsEntry(this.c.decryptAttachment(row.ciphertext, fromBase64(k.key)));
+        if (content && content.entry_id === row.id.toLowerCase()) return content;
+      } catch {
+        // another version's key
+      }
+    }
+    return null;
+  }
+
+  /** Imports keys from this person's backup when another device wrote a newer one. */
+  private async refreshFromBackupLocked() {
+    const backupKey = await this.backupKey();
+    if (!backupKey) return;
+    const backup = await this.server.getBackup();
+    const known = (await this.kv.get<number>(this.k("backupver"))) ?? 0;
+    if (!backup || backup.version <= known) return;
+    try {
+      await this.importHistory(this.c.openBackup(backupKey, backup.blob).history);
+      await this.kv.set(this.k("backupver"), backup.version);
+    } catch {
+      // sealed with an older recovery code
+    }
+  }
+
+  private scopeOfTermsRow(row: Pick<TermsRow, "audience" | "group_id" | "family_id">): string | null {
+    if (row.audience === "self" || !row.group_id) return null;
+    return row.audience === "family" ? row.family_id : groupScope(row.group_id);
+  }
+
+  /**
+   * Tracker entries of a family this person may read, newest first, opened
+   * with the keys this device holds. Fetches missing keys first (backup for
+   * the person's own entries, the audience group for the others).
+   */
+  listTerms(familyId: string): Promise<TermsEntryView[]> {
+    return this.run(async () => {
+      let rows = await this.server.listTermsRows(familyId);
+      let opened = await Promise.all(rows.map((r) => this.openTermsRow(r)));
+      const missing = rows.filter((_, i) => !opened[i]);
+      if (missing.length && this.status === "ready") {
+        if (missing.some((r) => r.author_id === this.userId)) await this.refreshFromBackupLocked();
+        const scopes = new Set(missing.map((r) => this.scopeOfTermsRow(r)).filter((x): x is string => !!x));
+        for (const scope of scopes) await this.syncFamilyLocked(scope);
+        rows = await this.server.listTermsRows(familyId);
+        opened = await Promise.all(rows.map((r) => this.openTermsRow(r)));
+      }
+      return rows.map((r, i) => ({
+        id: r.id,
+        author: r.author_id,
+        familyId: r.family_id,
+        audience: r.audience,
+        groupId: r.group_id,
+        updatedAt: r.updated_at,
+        content: opened[i],
+      }));
+    });
+  }
+
+  /** Brings a group up to date and makes its MLS members match its audience now, before a key is sent to it. */
+  private async prepareGroupLocked(scope: string): Promise<string> {
+    const s = await this.syncFamilyLocked(scope);
+    if (s.kind === "waiting") throw new E2EEError("busy");
+    if (s.kind !== "ready") throw new E2EEError("not_in_group");
+    if (s.unauthorized) throw new E2EEError("group_untrusted");
+    const gid = this.familyGroup(scope);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if ((await this.reconcileLocked(gid)) !== "conflict") break;
+    }
+    if ((await this.groupMeta(gid)).unauthorized.length) throw new E2EEError("group_untrusted");
+    return gid;
+  }
+
+  /** The audience group of an entry (created on first use for pair and circle); null for "only me". */
+  private async termsGroupLocked(familyId: string, audience: TermsAudience, subject: string): Promise<string | null> {
+    switch (audience) {
+      case "self":
+        return null;
+      case "family":
+        return this.prepareGroupLocked(familyId);
+      case "pair":
+        return this.prepareGroupLocked(groupScope(await this.server.createPairGroup(familyId, subject)));
+      case "circle":
+        return this.prepareGroupLocked(groupScope(await this.server.createCircleGroup(familyId)));
+    }
+  }
+
+  private async sendTermsKeyLocked(gid: string, entryId: string, key: string) {
+    await this.postApplicationLocked(gid, encodeTermsKey({ v: 1, type: "terms_key", entry_id: entryId, key }));
+  }
+
+  /** Creates or updates one of this person's entries (new ciphertext and key every time). */
+  saveTerms(familyId: string, input: TermsInput): Promise<string> {
+    return this.run(async () => {
+      if (this.status !== "ready") throw new E2EEError("not_ready");
+      if (input.subject === this.userId) throw new E2EEError("invalid");
+      const id = (input.id ?? crypto.randomUUID()).toLowerCase();
+      const content: TermsContent = {
+        v: 1,
+        type: "terms",
+        entry_id: id,
+        subject_user: input.subject.toLowerCase(),
+        status: input.status,
+        note: input.note.trim(),
+        since: input.since,
+      };
+      const plaintext = encodeTermsEntry(content);
+      if (!parseTermsEntry(plaintext)) throw new E2EEError("invalid");
+      if (input.id) {
+        // Only the author changes an entry; check before any key goes out under its id.
+        const own = (await this.server.listTermsRows(familyId)).find((r) => r.id === id);
+        if (!own || own.author_id !== this.userId) throw new E2EEError("not_allowed");
+      }
+      const gid = await this.termsGroupLocked(familyId, input.audience, content.subject_user);
+      const enc = this.c.encryptAttachment(plaintext);
+      const key = toBase64(enc.key);
+      if (gid) await this.sendTermsKeyLocked(gid, id, key);
+      await this.addTermsKey(id, key, this.userId);
+      const fields = { audience: input.audience, group_id: gid, ciphertext: enc.ciphertext };
+      if (input.id) await this.server.updateTermsRow(id, fields);
+      else await this.server.insertTermsRow({ id, family_id: familyId, ...fields });
+      await this.writeBackup(false);
+      await this.syncCircleLocked(familyId);
+      this.notify();
+      return id;
+    });
+  }
+
+  /** Deletes one of this person's entries. */
+  deleteTerms(familyId: string, entryId: string): Promise<void> {
+    return this.run(async () => {
+      await this.server.deleteTermsRow(entryId);
+      await this.kv.delete(this.k(`termskey/${entryId.toLowerCase()}`));
+      if (this.status === "ready") {
+        await this.writeBackup(false);
+        await this.syncCircleLocked(familyId);
+      }
+      this.notify();
+    });
+  }
+
+  /**
+   * Keeps this person's circle group in a family in step with their entries:
+   * everyone whose newest entry from this author is great or fine. After a
+   * change, every circle entry gets a new key, sent once the MLS group
+   * matches the new list, so people added can read them and people removed
+   * cannot read new versions.
+   */
+  private async syncCircleLocked(familyId: string) {
+    const circle = (await this.server.listMyGroups()).find(
+      (g) => g.kind === "circle" && g.family_id === familyId && g.owner_user_id === this.userId,
+    );
+    if (!circle) return;
+    const mine = (await this.server.listTermsRows(familyId)).filter((r) => r.author_id === this.userId);
+    const contents = new Map<string, TermsContent>();
+    for (const r of mine) {
+      const c = await this.openTermsRow(r);
+      if (c) contents.set(r.id, c);
+    }
+    const newest = new Map<string, TermsStatus>();
+    for (const r of [...mine].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1))) {
+      const c = contents.get(r.id);
+      if (c && !newest.has(c.subject_user)) newest.set(c.subject_user, c.status);
+    }
+    const family = new Set(await this.server.familyMemberIds(familyId));
+    const wanted = [...newest]
+      .filter(([u, status]) => u !== this.userId && family.has(u) && GOOD_TERMS.includes(status))
+      .map(([u]) => u)
+      .sort();
+    const current = (await this.server.getGroupMembers(circle.id)).filter((u) => u !== this.userId).sort();
+    if (wanted.join(",") === current.join(",")) return;
+    await this.server.setCircleMembers(circle.id, wanted);
+    const gid = await this.prepareGroupLocked(groupScope(circle.id));
+    const circleRows = mine.filter((r) => r.audience === "circle" && contents.has(r.id));
+    for (const r of circleRows.sort((a, b) => (a.updated_at < b.updated_at ? -1 : 1))) {
+      const enc = this.c.encryptAttachment(encodeTermsEntry(contents.get(r.id)!));
+      const key = toBase64(enc.key);
+      await this.sendTermsKeyLocked(gid, r.id, key);
+      await this.addTermsKey(r.id, key, this.userId);
+      await this.server.updateTermsRow(r.id, { audience: "circle", group_id: gid, ciphertext: enc.ciphertext });
+    }
+    await this.writeBackup(false);
+  }
+
+  // ---------------------------------------------------------------------
   // Background work while the app is open
   // ---------------------------------------------------------------------
 
-  /** Keeps the given families in sync: realtime, catch-up polling, reconciliation, key packages. */
+  /**
+   * Keeps the given families in sync, plus every joint-event feed and
+   * tracker group this person is in: realtime, catch-up polling,
+   * reconciliation, key packages.
+   */
   watch(familyIds: string[]) {
     this.stopped = false;
     this.watched = [...familyIds];
@@ -1310,7 +1648,7 @@ export class E2EE {
     this.timers = [
       setInterval(() => void this.syncAll(), this.timing.pollMs),
       setInterval(() => {
-        for (const gid of this.families.values()) {
+        for (const gid of this.scopes.values()) {
           const last = this.lastReconcile.get(gid) ?? 0;
           if (Date.now() - last >= this.timing.reconcileMs) this.requestReconcile(gid, false);
         }
@@ -1329,7 +1667,18 @@ export class E2EE {
         const now = await this.refreshStatus().catch(() => this.status);
         if (now !== "ready") return;
       }
-      for (const fid of this.watched) await this.syncFamily(fid);
+      const scopes = new Set(this.watched);
+      try {
+        for (const g of await this.server.listMyGroups()) {
+          const scope = scopeOfGroup(g);
+          // Families come from the person's memberships; events and tracker groups from here.
+          if (scope && g.kind !== "family") scopes.add(scope);
+        }
+      } catch {
+        // offline: sync what is already known
+      }
+      for (const scope of this.scopes.keys()) if (!this.watched.includes(scope)) scopes.add(scope);
+      for (const scope of scopes) await this.syncFamily(scope);
       this.resubscribe();
     } finally {
       this.syncing = false;
@@ -1339,7 +1688,7 @@ export class E2EE {
   private resubscribe() {
     const deviceId = this.device?.deviceId();
     if (!deviceId) return;
-    const groups = [...new Set(this.families.values())].sort();
+    const groups = [...new Set(this.scopes.values())].sort();
     const key = `${deviceId}:${groups.join(",")}`;
     if (key === this.subscribedGroups) return;
     this.unsubscribe?.();
@@ -1371,15 +1720,15 @@ export class E2EE {
     this.backupTimer = null;
   }
 
-  /** Test helper: id of the family's MLS group once synced. */
-  groupIdOf(familyId: string): string | undefined {
-    return this.families.get(familyId);
+  /** Test helper: id of a scope's MLS group once synced. */
+  groupIdOf(scope: string): string | undefined {
+    return this.scopes.get(scope);
   }
 
-  /** Test helper: MLS members of a family's group. */
-  async groupMembersOf(familyId: string): Promise<GroupMember[]> {
+  /** Test helper: MLS members of a scope's group. */
+  async groupMembersOf(scope: string): Promise<GroupMember[]> {
     return this.run(async () => {
-      const gid = this.families.get(familyId);
+      const gid = this.scopes.get(scope);
       if (!gid || !this.isActive(uuidToBytes(gid))) return [];
       return this.dev().groupMembers(uuidToBytes(gid));
     });
@@ -1403,10 +1752,11 @@ export class E2EE {
 //   {"v":1,
 //    "posts":[{"message_id":12,"group_id":"<uuid>","sender_user":"<uuid>",
 //              "sender_device":"<uuid>","post":{ ...post JSON... }}],
-//    "deleted":[7, 9]}
+//    "deleted":[7, 9],
+//    "terms_keys":{"<terms_entries id>":"<base64 AttachmentKey>"}}
 // ---------------------------------------------------------------------------
 
-export function encodeHistory(posts: StoredPost[], deleted: number[]): Uint8Array {
+export function encodeHistory(posts: StoredPost[], deleted: number[], termsKeys: Record<string, string> = {}): Uint8Array {
   return utf8.encode(
     JSON.stringify({
       v: 1,
@@ -1418,14 +1768,17 @@ export function encodeHistory(posts: StoredPost[], deleted: number[]): Uint8Arra
         post: { v: 1, type: "post", id: p.id, body: p.body, attachments: p.attachments, sent_at: p.sentAt },
       })),
       deleted,
+      terms_keys: termsKeys,
     }),
   );
 }
 
 /** Reads a backup history (also the earlier flat web entries); invalid posts are skipped. */
-export function decodeHistory(history: Uint8Array): { posts: StoredPost[]; deleted: number[] } | null {
-  if (!history.length) return { posts: [], deleted: [] };
-  let raw: { v?: unknown; posts?: unknown; deleted?: unknown };
+export function decodeHistory(
+  history: Uint8Array,
+): { posts: StoredPost[]; deleted: number[]; termsKeys: Record<string, string> } | null {
+  if (!history.length) return { posts: [], deleted: [], termsKeys: {} };
+  let raw: { v?: unknown; posts?: unknown; deleted?: unknown; terms_keys?: unknown };
   try {
     raw = JSON.parse(utf8.decode(history));
   } catch {
@@ -1462,7 +1815,18 @@ export function decodeHistory(history: Uint8Array): { posts: StoredPost[]; delet
     });
   }
   const deleted = Array.isArray(raw.deleted) ? raw.deleted.filter((d): d is number => typeof d === "number") : [];
-  return { posts, deleted };
+  const termsKeys: Record<string, string> = {};
+  if (raw.terms_keys && typeof raw.terms_keys === "object" && !Array.isArray(raw.terms_keys)) {
+    for (const [id, key] of Object.entries(raw.terms_keys as Record<string, unknown>)) {
+      if (!isUuid(id) || typeof key !== "string") continue;
+      try {
+        if (fromBase64(key).length === 77) termsKeys[id.toLowerCase()] = key;
+      } catch {
+        // invalid key: skip
+      }
+    }
+  }
+  return { posts, deleted, termsKeys };
 }
 
 /** The new-device side of an approval in progress. */

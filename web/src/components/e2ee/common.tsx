@@ -13,6 +13,9 @@ const REASONS: Partial<Record<E2EEError["reason"], StringKey>> = {
   busy: "err_busy",
   group_untrusted: "feed_untrusted_warning",
   identity_mismatch: "recovery_wrong",
+  archived: "err_archived",
+  not_in_group: "err_not_in_group",
+  invalid: "err_invalid",
 };
 
 /** A user-facing message for an error from the encryption client. */

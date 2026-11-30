@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useApp } from "@/components/AppProvider";
 import { Button, Card, ErrorText, Input, Spinner, TextArea, errorMessage } from "@/components/ui";
-import { gregorianHeading, groupByDay, hebrewDate, startOfToday, timeOfDay } from "@/lib/dates";
+import { gregorianHeading, groupByDay, hebrewDate, localInput, parseLocal, startOfToday, timeOfDay } from "@/lib/dates";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { supabase } from "@/lib/supabase";
 import { canCreateEvents, isAdmin, type FamilyEvent } from "@/lib/types";
@@ -106,18 +106,6 @@ export default function CalendarPage() {
       )}
     </div>
   );
-}
-
-/** Value for <input type="datetime-local"> / "date" in local time. */
-function localInput(d: Date, dateOnly = false) {
-  const p = (n: number) => String(n).padStart(2, "0");
-  const date = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-  return dateOnly ? date : `${date}T${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-
-function parseLocal(value: string, dateOnly: boolean): Date {
-  // new Date("YYYY-MM-DD") would be UTC; add a time so it's parsed as local.
-  return new Date(dateOnly ? `${value}T00:00` : value);
 }
 
 function EventForm({ familyId, onSaved, onCancel }: { familyId: string; onSaved: () => void; onCancel: () => void }) {

@@ -59,13 +59,31 @@ The WebAssembly core is a committed copy of `crypto/pkg-web` in
 fails while the copy differs. The module is imported lazily in the browser
 only; the bundler emits the `.wasm` as a hashed static file.
 
+## Joint events and the "good terms" tracker (steps 6 and 6b)
+
+- Events tab (`src/app/(main)/events`, `src/components/events/EventsView.tsx`,
+  `src/lib/jointEvents.ts`): joint events of the person's families; admins
+  create one, share a one-time link code, or link one of their families with
+  a code; members join or leave; admins of a linked family remove members and
+  archive. Each event has a schedule (server-readable, Hebrew dates) and an
+  encrypted event feed (`event_feed` group, same posts and photos as the
+  family feed, `src/components/EncryptedFeed.tsx`). No chat on the web.
+- Good terms (`src/app/(main)/family/terms`, admin switch on the Family tab,
+  `src/lib/termsTracker.ts`): entries are attachment-encrypted; keys go to the
+  author's backup (`terms_keys`) and, unless "only me", as `terms_key`
+  messages in the pair, family or circle group. The circle group follows the
+  author's great/fine entries; after a change every circle entry gets a new
+  key. Code: `listTerms` / `saveTerms` / `deleteTerms` in `e2ee.ts`.
+- Tests: `src/lib/crypto/events-terms.test.ts`; `npm run e2e` also links an
+  event across two families in two browsers and checks a tracker entry.
+
 ## Layout
 
 - `src/components/AppProvider.tsx` — session, profile, families, current family
 - `src/app/login` — email + 6-digit code sign-in
 - `src/app/onboarding` — your name, create a family or join with a code
 - `src/app/setup` — set up encryption on this browser
-- `src/app/(main)/feed | calendar | family` — the three tabs
+- `src/app/(main)/feed | calendar | events | family` — the four tabs
 - `src/lib/dates.ts` — Hebrew/Gregorian date helpers
 
 ## Deploy

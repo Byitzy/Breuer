@@ -15,8 +15,15 @@
 //      and Avi reads it.
 //   4. A second browser of Avi's is approved from the first one (pasted link
 //      request, matching 6-digit codes on both screens) and reads new posts.
-//   5. The fake server's stored messages and files never contain the
-//      plaintext; the old posts table and family-media bucket stay unused.
+//   5. Joint event: Avi creates one and shares a link code; Chaim, in
+//      another family and another browser, links his family with the code,
+//      joins, is added to the event's encrypted feed group by Avi's browser,
+//      and reads Avi's post and photo; both see the schedule with Hebrew
+//      dates. Bina (Avi's family, not joined) sees the event but no feed.
+//   6. Good-terms tracker: off until Avi (admin) turns it on; his "whole
+//      family" entry is read by Bina; the circle option shows its warning.
+//   7. The fake server's stored messages, entries and files never contain
+//      the plaintext; the old posts table and family-media bucket stay unused.
 //
 // Requirements: Playwright with Chromium (require('playwright') must work).
 // Environment: E2E_PORT (default 3210), E2E_HEADED=1 to watch.
@@ -281,19 +288,114 @@ async function main() {
     await avi.locator('[data-testid="device-row"]').nth(1).waitFor();
     assert((await avi.locator('[data-testid="device-row"]').count()) === 2, "Avi has two devices");
 
+    // 5. Joint event across two families, in two browser contexts.
+    await avi.goto(`${APP}/events`);
+    await avi.getByRole("button", { name: "New joint event" }).click();
+    await avi.getByLabel("Name of the event").fill("Avi and Chaim wedding");
+    await avi.getByRole("button", { name: "Create event" }).click();
+    await avi.waitForURL(/\/events\?id=/, { timeout: LONG });
+    const eventUrl = avi.url();
+    await avi.getByRole("button", { name: "Create code" }).click();
+    const eventCode = (await avi.locator('[data-testid="event-link-code"]').textContent()).trim();
+    assert(/^[A-Z0-9]{8}$/.test(eventCode), "event link code shown");
+    const early2 = "Event post before Chaim 2b9c";
+    await post(avi, early2);
+    log("Avi created a joint event, founded its feed group and posted");
+
+    const chaim = await newPage("chaim");
+    await signIn(chaim, "chaim@example.com");
+    await chaim.waitForURL(/\/onboarding$/, { timeout: LONG });
+    await chaim.getByLabel("Your name").fill("Chaim");
+    await chaim.getByLabel("Family name").fill("Chaim Family");
+    await chaim.getByRole("button", { name: "Create family" }).click();
+    await setUpFirstDevice(chaim);
+    await chaim.goto(`${APP}/events`);
+    await chaim.getByRole("button", { name: "Link with a code" }).click();
+    await chaim.getByLabel("Event code").fill(eventCode);
+    await chaim.getByRole("button", { name: "Link family" }).click();
+    await chaim.waitForURL(/\/events\?id=/, { timeout: LONG });
+    await chaim.getByText("Join to see the event").first().waitFor();
+    await chaim.getByRole("button", { name: "Join", exact: true }).click();
+    log("Chaim linked his family with the code and joined; waiting for Avi's browser to add his");
+    await chaim.getByLabel("Write a post").waitFor({ timeout: LONG });
+    await chaim.getByText("No posts yet.").waitFor({ timeout: LONG });
+    assert((await chaim.locator('[data-testid="post-body"]', { hasText: early2 }).count()) === 0, "event posts from before joining stay unreadable");
+
+    const eventSecret = "Event photo from Avi 6f3a";
+    await post(avi, eventSecret, png(480, 360));
+    await chaim.locator('[data-testid="post-body"]', { hasText: eventSecret }).waitFor({ timeout: LONG });
+    await chaim.waitForFunction(
+      () => {
+        const img = document.querySelector('[data-testid="post-photo"]');
+        return img && img.complete && img.naturalWidth > 0 && img.src.startsWith("blob:");
+      },
+      null,
+      { timeout: LONG },
+    );
+    const eventReply = "Mazel tov from Chaim 0d4e";
+    await post(chaim, eventReply);
+    await avi.locator('[data-testid="post-body"]', { hasText: eventReply }).waitFor({ timeout: LONG });
+    log("Chaim (another family) decrypted Avi's event post and photo; Avi read Chaim's reply");
+
+    await avi.getByRole("button", { name: "Add to schedule" }).click();
+    await avi.getByLabel("What").fill("Chuppah");
+    await avi.getByLabel("Where (optional)").fill("Main hall");
+    await avi.getByRole("button", { name: "Save", exact: true }).click();
+    await avi.locator('[data-testid="schedule-item"]', { hasText: "Chuppah" }).waitFor();
+    await chaim.reload();
+    await chaim.locator('[data-testid="schedule-item"]', { hasText: "Main hall" }).waitFor({ timeout: LONG });
+    const heading = await chaim.locator('[data-testid="schedule-item"]').first().locator("xpath=..").locator("h4").textContent();
+    assert(/\d+ [A-Za-z ]+ 5\d{3}/.test(heading), `schedule day shows a Hebrew date (${heading})`);
+    log("both families see the schedule with Hebrew dates");
+
+    await bina.goto(eventUrl);
+    await bina.locator('[data-testid="event-title"]').waitFor({ timeout: LONG });
+    await bina.getByText("Join to see the event").first().waitFor();
+    assert((await bina.locator('[data-testid="post-body"]').count()) === 0, "a linked-family member who did not join sees no posts");
+    log("Bina (not joined) sees the event but not its feed");
+
+    // 6. Good-terms tracker.
+    await avi.goto(`${APP}/family`);
+    const trackerSwitch = avi.getByRole("switch");
+    await trackerSwitch.waitFor();
+    assert(!(await trackerSwitch.isChecked()), "the tracker is off by default");
+    await trackerSwitch.check();
+    await avi.getByRole("link", { name: "Open Good terms" }).click();
+    await avi.waitForURL(/\/family\/terms$/, { timeout: LONG });
+    await avi.getByRole("button", { name: "Add an entry" }).click();
+    await avi.getByLabel("About").selectOption({ label: "Bina" });
+    await avi.getByRole("radio", { name: "Fine", exact: true }).click();
+    const termsNote = "Tracker note from Avi 6a1b";
+    await avi.getByLabel("Note (optional)").fill(termsNote);
+    await avi.getByRole("radio", { name: /People I.m on good terms with/ }).check();
+    await avi.locator('[data-testid="circle-warning"]').waitFor();
+    await avi.getByRole("radio", { name: /Whole family/ }).check();
+    assert((await avi.locator('[data-testid="circle-warning"]').count()) === 0, "the circle warning shows only for that option");
+    await avi.getByRole("button", { name: "Save", exact: true }).click();
+    await avi.locator('[data-testid="terms-mine"]', { hasText: termsNote }).waitFor({ timeout: LONG });
+    await bina.goto(`${APP}/family/terms`);
+    await bina.locator('[data-testid="terms-shared"]', { hasText: termsNote }).waitFor({ timeout: LONG });
+    log("tracker: Avi turned it on; Bina decrypted his whole-family entry");
+
     // Yiddish: the whole page mirrors.
+    await avi.goto(`${APP}/family`);
     await avi.getByRole("radio", { name: "אידיש" }).click();
     await avi.getByRole("heading", { name: "מכשירים" }).waitFor();
     assert((await avi.evaluate(() => document.documentElement.dir)) === "rtl", "Yiddish is right-to-left");
 
     // 5. The server never saw plaintext.
-    const texts = [early, secret, reply, after].map((s) => Buffer.from(s));
+    const texts = [early, secret, reply, after, early2, eventSecret, eventReply, termsNote].map((s) => Buffer.from(s));
     assert(fake.db.mls_messages.length > 0, "messages were stored");
     for (const m of fake.db.mls_messages) {
       const ct = byteaToBuffer(m.ciphertext);
       for (const t of texts) assert(!ct.includes(t), `message ${m.id} does not contain plaintext`);
     }
-    assert(fake.db.storage.size >= 2, "encrypted photo and thumbnail were uploaded");
+    for (const t of fake.db.terms_entries) {
+      const ct = byteaToBuffer(t.ciphertext);
+      for (const x of texts) assert(!ct.includes(x), `tracker entry ${t.id} does not contain plaintext`);
+    }
+    assert(fake.db.terms_entries.length === 1, "one tracker entry was stored");
+    assert(fake.db.storage.size >= 4, "encrypted photos and thumbnails were uploaded");
     for (const [key, obj] of fake.db.storage) {
       assert(key.startsWith("encrypted-media/"), `${key} is in encrypted-media`);
       assert(!(obj.bytes[0] === 0xff && obj.bytes[1] === 0xd8), `${key} is not a plain JPEG`);
