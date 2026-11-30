@@ -28,15 +28,8 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(ImageSizing.fittedSize(for: CGSize(width: 4032, height: 3024)), CGSize(width: 2048, height: 1536))
         XCTAssertEqual(ImageSizing.fittedSize(for: CGSize(width: 3000, height: 4000)), CGSize(width: 1536, height: 2048))
         XCTAssertEqual(ImageSizing.fittedSize(for: CGSize(width: 800, height: 600)), CGSize(width: 800, height: 600))
-    }
-
-    func testPostImagePath() {
-        let family = UUID(uuidString: "6F9619FF-8B86-D011-B42D-00C04FC964FF")!
-        let image = UUID(uuidString: "11111111-2222-3333-4444-555555555555")!
-        XCTAssertEqual(
-            ImageSizing.postImagePath(familyId: family, imageId: image),
-            "6f9619ff-8b86-d011-b42d-00c04fc964ff/posts/11111111-2222-3333-4444-555555555555.jpg"
-        )
+        XCTAssertEqual(ImageSizing.fittedSize(for: CGSize(width: 4032, height: 3024), maxDimension: ImageSizing.thumbnailDimension),
+                       CGSize(width: 400, height: 300))
     }
 
     func testFamilySelection() {

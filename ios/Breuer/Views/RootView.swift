@@ -3,6 +3,7 @@ import SwiftUI
 /// Switches between launch, sign-in, onboarding and the main tabs.
 struct RootView: View {
     @State private var model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
 
     init(model: AppModel) {
         _model = State(initialValue: model)
@@ -25,10 +26,32 @@ struct RootView: View {
                 LoadFailedView(message: message)
             }
         }
+        .fullScreenCover(isPresented: needsRecoveryCode) {
+            if let secure = model.secure {
+                RecoveryCodeView(secure: secure)
+            }
+        }
         .environment(model)
         .task {
             await model.observeAuthChanges()
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background {
+                Task { await model.secure?.flushBackup() }
+            }
+        }
+    }
+
+    /// The first device shows its recovery code once, full screen, right
+    /// after sign-in (also during onboarding).
+    private var needsRecoveryCode: Binding<Bool> {
+        Binding(
+            get: {
+                (model.phase == .ready || model.phase == .onboarding)
+                    && model.secure?.phase == .needsRecoveryCode
+            },
+            set: { _ in }
+        )
     }
 }
 

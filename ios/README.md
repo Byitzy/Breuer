@@ -7,6 +7,8 @@ Native SwiftUI client for Breuer. It implements the screens in
 - Swift 6 (strict concurrency), SwiftUI, Observation, async/await
 - iOS 17.0+, iPhone and iPad
 - [supabase-swift](https://github.com/supabase/supabase-swift) pinned to **2.55.6**
+- End-to-end encrypted family feed on the shared crypto core in [`../crypto`](../crypto)
+  (Rust, OpenMLS), linked as a static `BreuerCrypto.xcframework`
 - Bundle id `center.breuer.app`
 - English and Yiddish (`yi`, right-to-left) through String Catalogs
 
@@ -15,6 +17,8 @@ Native SwiftUI client for Breuer. It implements the screens in
 - macOS with **Xcode 16.3 or newer**. supabase-swift 2.55.x uses `swift-tools-version: 6.1`.
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen). The Xcode project is generated from
   `project.yml` and is not committed.
+
+- [rustup](https://rustup.rs) (stable Rust) to build the crypto core.
 
 ```sh
 brew install xcodegen
@@ -26,9 +30,18 @@ brew install xcodegen
 cd ios
 cp Config.example.xcconfig Config.xcconfig   # gitignored
 # edit Config.xcconfig: SUPABASE_URL and SUPABASE_ANON_KEY
+./scripts/build-crypto.sh                     # builds ../crypto into Vendor/ (gitignored)
 xcodegen                                      # writes Breuer.xcodeproj
 open Breuer.xcodeproj
 ```
+
+`scripts/build-crypto.sh` builds `../crypto` for `aarch64-apple-ios`,
+`aarch64-apple-ios-sim` and `x86_64-apple-ios`, makes
+`Vendor/BreuerCrypto.xcframework` (static library plus the generated C header and
+module map, Clang module `BreuerCryptoFFI`) and copies the generated Swift binding to
+`Vendor/BreuerCrypto/BreuerCrypto.swift`. `project.yml` compiles that file into the app
+and links the xcframework. Run the script again whenever `crypto/` changes, then
+`xcodegen`.
 
 Choose the **Breuer** scheme and a simulator or device, then Run (⌘R). To sign for a
 real device, set your team under Signing & Capabilities. Tests run with ⌘U.
@@ -90,25 +103,52 @@ ios/
     App/                     @main app, Info.plist-backed configuration
     Models/                  Codable rows and RPC parameters (snake_case CodingKeys)
     Logic/                   pure Swift: Hebrew dates, grouping, permissions, input rules
-    Services/                Supabase client, repository (tables, RPCs, storage), image downscaling
-    State/                   @MainActor @Observable view models
+    Secure/
+      Core/                  encryption protocol (docs/CLIENT-PROTOCOL.md), Foundation only:
+                             SecureCore actor, rules, post/backup JSON, bytea, protocols
+      Crypto/                adapter from the generated binding to the core's protocols
+      Services/              Supabase server, Keychain vault, SwiftData store of posts
+    Services/                Supabase client, repository (tables, RPCs), image downscaling
+    State/                   @MainActor @Observable view models (AppModel, SecureModel, ...)
     Views/                   SwiftUI screens
     Resources/               asset catalog, String Catalogs
     Info.plist
-  BreuerTests/               XCTest for the pure logic
+  BreuerTests/               XCTest: pure logic, protocol rules, and the protocol end to end
+                             (several phones on the real crypto core and an in-memory server)
+  scripts/build-crypto.sh    builds ../crypto into Vendor/
+  Vendor/                    generated, gitignored
 ```
 
 ## Behaviour notes
 
-- **Feed:** shows 30 posts at a time, newest first, and loads more as you scroll.
-  Pull to refresh. New posts arrive live through a Realtime subscription to `INSERT`s
-  on `posts` filtered by `family_id`.
-- **Photos:** picked with `PhotosPicker`, downscaled to JPEG with the longest side at
-  most 2048 px, uploaded to `family-media/<family_id>/posts/<uuid>.jpg`, and shown
-  through 1-hour signed URLs.
+- **Encrypted feed:** each post is an MLS application message in the family's group
+  (`mls_messages`), JSON as in `docs/CLIENT-PROTOCOL.md` section 5. Decrypted posts are
+  kept in a SwiftData store on the phone (a message can be decrypted only once) and shown
+  30 at a time, newest first. New messages and welcomes arrive through Realtime inserts
+  on `mls_messages` (filtered by `group_id`) and `mls_welcomes` (filtered by
+  `recipient_device`), plus a catch-up fetch on open and pull to refresh; deletions
+  through Realtime deletes and a check of the loaded posts. Once a minute while the feed
+  is open the phone reconciles the group's devices with `group_members`, tops up key
+  packages and writes the encrypted backup.
+- **Photos:** picked with `PhotosPicker`, downscaled to JPEG (longest side at most
+  2048 px) plus a 400 px thumbnail, each encrypted on the phone (AES-256-GCM, fresh key)
+  and uploaded to `encrypted-media/<group_id>/<uuid>`. The keys travel inside the
+  encrypted post. Decrypted photos are cached in memory only.
+- **Device setup:** the first device makes the identity key and shows a 24-word
+  recovery code once (hidden while the app is in the background); later devices are
+  approved by scanning their QR code from Family > Devices (both screens show a 6-digit
+  code to compare) or restored with the recovery code. Family > Devices lists and
+  removes devices. Secrets: the device state is sealed by the crypto core with a key in
+  the Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) and stored in
+  Application Support, excluded from backups. Nothing secret or decrypted is logged.
+- **Interop formats** shared with web and Android: device lists are stored as
+  `"BRDL" || 0x01 || identity key || signed list` (keys pinned on first use), the QR code
+  text is `BRLINK1.<link request id>.<base64url LinkRequest>`.
 - **Calendar:** shows events from the start of today, grouped by local day. All-day
   events are stored at local midnight. "New event" is hidden for children.
-- **Deleting:** the post's author or a family admin can delete a post, and the event's
-  creator or an admin can delete an event. Both ask for confirmation first.
+- **Deleting:** the post's author or a family admin can delete a post (its
+  `mls_messages` row and, for the author, its photos), and the event's creator or an
+  admin can delete an event. Both ask for confirmation first. The old plaintext `posts`
+  table and `family-media` bucket are no longer used.
 - **Families:** the selected family is remembered in `UserDefaults` (`selectedFamilyId`).
   The family switcher appears in the toolbar when you belong to more than one family.

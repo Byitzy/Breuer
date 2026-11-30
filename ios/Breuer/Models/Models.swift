@@ -107,38 +107,6 @@ struct Invite: Codable, Sendable, Identifiable, Hashable {
     }
 }
 
-/// `public.posts`
-struct Post: Codable, Sendable, Identifiable, Hashable {
-    let id: UUID
-    let familyId: UUID
-    let authorId: UUID
-    var body: String
-    var imagePath: String?
-    var createdAt: Date
-
-    enum CodingKeys: String, CodingKey {
-        case id
-        case familyId = "family_id"
-        case authorId = "author_id"
-        case body
-        case imagePath = "image_path"
-        case createdAt = "created_at"
-    }
-}
-
-/// Insert payload for `public.posts` (`author_id` defaults to `auth.uid()`).
-struct NewPost: Encodable, Sendable {
-    let familyId: UUID
-    let body: String
-    let imagePath: String?
-
-    enum CodingKeys: String, CodingKey {
-        case familyId = "family_id"
-        case body
-        case imagePath = "image_path"
-    }
-}
-
 /// `public.events`
 struct FamilyEvent: Codable, Sendable, Identifiable, Hashable {
     let id: UUID

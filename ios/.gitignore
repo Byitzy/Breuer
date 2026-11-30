@@ -11,3 +11,6 @@ DerivedData/
 .build/
 .swiftpm/
 *.xcresult
+
+# Built by scripts/build-crypto.sh from ../crypto
+Vendor/

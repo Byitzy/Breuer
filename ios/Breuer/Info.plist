@@ -29,6 +29,8 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Breuer uses the camera to scan the code shown on your new phone or computer.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Breuer lets you pick photos to share with your family.</string>
 	<key>SupabaseURL</key>

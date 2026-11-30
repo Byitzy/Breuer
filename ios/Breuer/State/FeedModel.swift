@@ -1,146 +1,113 @@
 import Foundation
 import Observation
-import Supabase
+import UIKit
 
-/// Feed for one family: paged posts (30 at a time, newest first), live
-/// inserts via Realtime, posting with an optional photo, and deletion.
+/// The encrypted family feed for one family: posts are MLS application
+/// messages in the family group (docs/CLIENT-PROTOCOL.md, section 5), read
+/// from the local store of decrypted posts, 30 at a time, newest first.
 @MainActor
 @Observable
 final class FeedModel {
-    private(set) var posts: [Post] = []
-    private(set) var authorNames: [UUID: String] = [:]
-    private(set) var imageURLs: [String: URL] = [:]
+    private(set) var posts: [FeedPost] = []
+    private(set) var authorNames: [String: String] = [:]
     private(set) var isLoading = false
     private(set) var isLoadingMore = false
     private(set) var hasMore = true
     private(set) var isPosting = false
     private(set) var hasLoadedOnce = false
+    private(set) var groupId: String?
     var errorMessage: String?
 
     let familyId: UUID
     let currentUserId: UUID?
     let role: MemberRole?
+    let secure: SecureModel
     @ObservationIgnored private let repository: Repository
+    @ObservationIgnored private let images = DecryptedImageCache.shared
 
-    init(repository: Repository, familyId: UUID, currentUserId: UUID?, role: MemberRole?) {
+    init(repository: Repository, secure: SecureModel, familyId: UUID, currentUserId: UUID?, role: MemberRole?) {
         self.repository = repository
+        self.secure = secure
         self.familyId = familyId
         self.currentUserId = currentUserId
         self.role = role
     }
 
-    func canDelete(_ post: Post) -> Bool {
-        Permissions.canDeletePost(authorId: post.authorId, currentUserId: currentUserId, role: role)
+    var groupState: GroupState? { groupId.flatMap { secure.groupStates[$0] } }
+
+    /// Posting is blocked until this phone is in the group, and while the
+    /// group holds a device its owner never approved.
+    var canCompose: Bool { Permissions.canPost(role: role) && groupState == .ready }
+
+    var revision: Int { groupId.flatMap { secure.postsRevision[$0] } ?? 0 }
+
+    func canDelete(_ post: FeedPost) -> Bool {
+        guard let author = UUID(uuidString: post.senderUser) else { return false }
+        return Permissions.canDeletePost(authorId: author, currentUserId: currentUserId, role: role)
     }
 
-    func authorName(for post: Post) -> String {
-        let name = authorNames[post.authorId] ?? ""
+    func authorName(for post: FeedPost) -> String {
+        let name = authorNames[post.senderUser] ?? ""
         return name.isEmpty ? String(localized: "feed.author.unknown") : name
-    }
-
-    func imageURL(for post: Post) -> URL? {
-        post.imagePath.flatMap { imageURLs[$0] }
     }
 
     // MARK: Loading
 
-    /// First page (also used by pull-to-refresh). Re-signs image URLs.
+    /// Syncs the family group (welcomes, founding, new messages, membership),
+    /// then shows the first page. Also used by pull-to-refresh.
     func refresh() async {
         isLoading = true
         defer {
             isLoading = false
             hasLoadedOnce = true
         }
+        if let members = try? await repository.members(familyId: familyId) {
+            authorNames = Dictionary(members.map { ($0.userId.lowercasedString, $0.displayName) },
+                                     uniquingKeysWith: { a, _ in a })
+        }
+        if let id = await secure.syncFamily(familyId) {
+            groupId = id
+        }
+        await reloadFromStore()
+        if let groupId, !posts.isEmpty {
+            try? await secure.core.checkDeletions(groupId: groupId, posts: posts)
+        }
+    }
+
+    /// Re-reads the loaded range from the store (after new or deleted posts).
+    func reloadFromStore() async {
+        guard let groupId else { return }
+        let count = max(Repository.pageSize, posts.count)
         do {
-            async let membersTask = repository.members(familyId: familyId)
-            async let pageTask = repository.posts(familyId: familyId, before: nil)
-            let (members, page) = try await (membersTask, pageTask)
-            authorNames = Dictionary(members.map { ($0.userId, $0.displayName) }, uniquingKeysWith: { a, _ in a })
+            let page = try await secure.store.posts(groupId: groupId, before: nil, limit: count)
             posts = page
-            hasMore = page.count == Repository.pageSize
-            imageURLs = [:]
-            await signImages(for: page)
+            hasMore = page.count == count
         } catch {
             errorMessage = ErrorText.message(for: error)
         }
     }
 
     /// Call when a row appears; loads the next page once the last post shows.
-    func loadMoreIfNeeded(after post: Post) async {
-        guard post.id == posts.last?.id, hasMore, !isLoadingMore, !isLoading else { return }
+    func loadMoreIfNeeded(after post: FeedPost) async {
+        guard let groupId, post.id == posts.last?.id, hasMore, !isLoadingMore, !isLoading else { return }
         isLoadingMore = true
         defer { isLoadingMore = false }
         do {
-            let page = try await repository.posts(familyId: familyId, before: posts.last?.createdAt)
+            let page = try await secure.store.posts(groupId: groupId, before: (post.sentAt, post.messageId),
+                                                    limit: Repository.pageSize)
             let known = Set(posts.map(\.id))
-            let fresh = page.filter { !known.contains($0.id) }
-            posts.append(contentsOf: fresh)
+            posts.append(contentsOf: page.filter { !known.contains($0.id) })
             hasMore = page.count == Repository.pageSize
-            await signImages(for: fresh)
+            try? await secure.core.checkDeletions(groupId: groupId, posts: page)
         } catch {
             errorMessage = ErrorText.message(for: error)
         }
     }
 
-    private func signImages(for newPosts: [Post]) async {
-        let paths = newPosts.compactMap(\.imagePath).filter { imageURLs[$0] == nil }
-        guard !paths.isEmpty else { return }
-        if let urls = try? await repository.signedURLs(for: paths) {
-            imageURLs.merge(urls) { _, new in new }
-        }
-    }
-
-    private func insertSorted(_ post: Post) {
-        guard !posts.contains(where: { $0.id == post.id }) else { return }
-        let index = posts.firstIndex { $0.createdAt < post.createdAt } ?? posts.endIndex
-        posts.insert(post, at: index)
-    }
-
-    // MARK: Realtime
-
-    /// Long-running: subscribes to INSERTs on `posts` for this family until the
-    /// calling task is cancelled (the view disappears or the family changes).
-    func listenForNewPosts() async {
-        let channel = repository.client.channel("feed-\(familyId.uuidString.lowercased())")
-        let inserts = channel.postgresChange(
-            InsertAction.self,
-            schema: "public",
-            table: "posts",
-            filter: .eq("family_id", value: familyId)
-        )
-
-        do {
-            try await channel.subscribeWithError()
-        } catch {
-            await repository.client.removeChannel(channel)
-            return
-        }
-
-        for await insert in inserts {
-            guard let idString = insert.record["id"]?.stringValue,
-                  let id = UUID(uuidString: idString),
-                  !posts.contains(where: { $0.id == id })
-            else { continue }
-            await handleRemoteInsert(postId: id)
-        }
-
-        await repository.client.removeChannel(channel)
-    }
-
-    private func handleRemoteInsert(postId: UUID) async {
-        do {
-            let post = try await repository.post(id: postId)
-            if authorNames[post.authorId] == nil {
-                let members = try await repository.members(familyId: familyId)
-                for member in members {
-                    authorNames[member.userId] = member.displayName
-                }
-            }
-            await signImages(for: [post])
-            insertSorted(post)
-        } catch {
-            // A missed live update is recovered by pull-to-refresh.
-        }
+    /// Long-running: live updates for this family's group.
+    func listen() async {
+        guard let groupId else { return }
+        await secure.listen(groupId: groupId)
     }
 
     // MARK: Writing
@@ -148,40 +115,74 @@ final class FeedModel {
     /// Returns true when the post was published.
     func publish(body: String, photoData: Data?) async -> Bool {
         let text = InputRules.trimmed(body)
-        guard !isPosting, !text.isEmpty || photoData != nil else { return false }
+        guard !isPosting, let groupId, !text.isEmpty || photoData != nil else { return false }
         isPosting = true
         defer { isPosting = false }
+        var prepared: [PreparedImage] = []
+        if let photoData {
+            let image = await Task.detached(priority: .userInitiated) {
+                ImageProcessing.prepare(from: photoData)
+            }.value
+            guard let image else {
+                errorMessage = String(localized: "error.photoUnreadable")
+                return false
+            }
+            prepared.append(image)
+        }
         do {
-            var jpeg: Data?
-            if let photoData {
-                jpeg = await Task.detached(priority: .userInitiated) {
-                    ImageProcessing.uploadJPEG(from: photoData)
-                }.value
-                if jpeg == nil {
-                    errorMessage = String(localized: "error.photoUnreadable")
-                    return false
-                }
+            let post = try await secure.core.publish(groupId: groupId, body: text, images: prepared)
+            if let image = prepared.first, let full = post.payload.fullImage, let thumb = post.payload.thumbnail {
+                rememberSentImages(image, full: full, thumb: thumb)
             }
-            let post = try await repository.createPost(familyId: familyId, body: text, jpeg: jpeg)
-            if let currentUserId, authorNames[currentUserId] == nil,
-               let me = try? await repository.profile(userId: currentUserId) {
-                authorNames[currentUserId] = me.displayName
-            }
-            await signImages(for: [post])
-            insertSorted(post)
+            await reloadFromStore()
             return true
         } catch {
-            errorMessage = ErrorText.message(for: error)
+            errorMessage = SecureErrorText.message(for: error)
             return false
         }
     }
 
-    func delete(_ post: Post) async {
+    /// Keeps the photo just sent in memory so it shows without a download.
+    private func rememberSentImages(_ image: PreparedImage, full: PostPayload.Attachment, thumb: PostPayload.Attachment) {
+        if let ui = UIImage(data: image.full) { images.insert(ui, for: full.path) }
+        if let ui = UIImage(data: image.thumbnail) { images.insert(ui, for: thumb.path) }
+    }
+
+    func delete(_ post: FeedPost) async {
         do {
-            try await repository.deletePost(post)
+            try await secure.core.deletePost(post)
             posts.removeAll { $0.id == post.id }
         } catch {
-            errorMessage = ErrorText.message(for: error)
+            errorMessage = SecureErrorText.message(for: error)
         }
+    }
+
+    // MARK: Photos
+
+    /// Downloads and decrypts an attachment (memory cache only; decrypted
+    /// photos are not written to disk).
+    func image(for attachment: PostPayload.Attachment, in post: FeedPost) async -> UIImage? {
+        if let cached = images.image(for: attachment.path) { return cached }
+        guard let data = try? await secure.core.attachmentData(attachment, groupId: post.groupId) else { return nil }
+        let image = UIImage(data: data)
+        if let image { images.insert(image, for: attachment.path) }
+        return image
+    }
+}
+
+/// Decrypted photos in memory, keyed by storage path.
+final class DecryptedImageCache: @unchecked Sendable {
+    static let shared = DecryptedImageCache()
+    private let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 150 * 1024 * 1024
+        return cache
+    }()
+
+    func image(for path: String) -> UIImage? { cache.object(forKey: path as NSString) }
+
+    func insert(_ image: UIImage, for path: String) {
+        let cost = Int(image.size.width * image.size.height * 4)
+        cache.setObject(image, forKey: path as NSString, cost: cost)
     }
 }

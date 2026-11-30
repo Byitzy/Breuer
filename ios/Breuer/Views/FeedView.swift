@@ -2,20 +2,54 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
+/// The encrypted family feed. Until this phone is set up (approved by another
+/// device or restored with the recovery code) it shows the setup choices.
 struct FeedView: View {
     @State private var model: FeedModel
-    @State private var postPendingDeletion: Post?
+    @State private var postPendingDeletion: FeedPost?
 
     init(model: FeedModel) {
         _model = State(initialValue: model)
     }
 
     var body: some View {
+        switch model.secure.phase {
+        case .ready:
+            feed
+        case .needsLink:
+            DeviceSetupView(secure: model.secure)
+        case .starting, .needsRecoveryCode:
+            ProgressView("common.loading")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.background.ignoresSafeArea())
+        case .failed(let message):
+            SecureFailedView(message: message) {
+                Task { await model.secure.start() }
+            }
+        }
+    }
+
+    private var feed: some View {
         @Bindable var model = model
 
-        ScrollView {
+        return ScrollView {
             LazyVStack(spacing: Theme.spacing) {
-                if Permissions.canPost(role: model.role) {
+                switch model.groupState {
+                case .waitingForWelcome?:
+                    NoticeCard(systemImage: "hourglass", title: "feed.waiting.title", message: "feed.waiting.message")
+                case .unauthorizedMember?:
+                    NoticeCard(systemImage: "exclamationmark.shield", title: "feed.unauthorized.title",
+                               message: "feed.unauthorized.message", isWarning: true)
+                default:
+                    EmptyView()
+                }
+
+                if model.secure.identityWarning {
+                    NoticeCard(systemImage: "person.badge.shield.checkmark", title: "feed.identityWarning.title",
+                               message: "feed.identityWarning.message", isWarning: true)
+                }
+
+                if model.canCompose {
                     ComposerView(model: model)
                 }
 
@@ -31,9 +65,7 @@ struct FeedView: View {
                 ForEach(model.posts) { post in
                     PostCard(
                         post: post,
-                        authorName: model.authorName(for: post),
-                        imageURL: model.imageURL(for: post),
-                        canDelete: model.canDelete(post),
+                        model: model,
                         onDelete: { postPendingDeletion = post }
                     )
                     .task { await model.loadMoreIfNeeded(after: post) }
@@ -52,8 +84,13 @@ struct FeedView: View {
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.background.ignoresSafeArea())
         .refreshable { await model.refresh() }
-        .task { await model.refresh() }
-        .task { await model.listenForNewPosts() }
+        .task {
+            await model.refresh()
+            await model.listen()
+        }
+        .onChange(of: model.revision) { _, _ in
+            Task { await model.reloadFromStore() }
+        }
         .confirmationDialog(
             "feed.delete.title",
             isPresented: Binding(
@@ -71,6 +108,51 @@ struct FeedView: View {
             Text("feed.delete.message")
         }
         .errorAlert($model.errorMessage)
+    }
+}
+
+// MARK: - Notices
+
+struct NoticeCard: View {
+    let systemImage: String
+    let title: LocalizedStringKey
+    let message: LocalizedStringKey
+    var isWarning = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: systemImage)
+                .font(.title2)
+                .foregroundStyle(isWarning ? Color.orange : Color.accentColor)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline)
+                Text(message)
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .card()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct SecureFailedView: View {
+    let message: String
+    let retry: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("secure.failed.title", systemImage: "lock.trianglebadge.exclamationmark")
+        } description: {
+            Text(message)
+        } actions: {
+            Button("common.tryAgain", action: retry)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+        }
+        .background(Theme.background.ignoresSafeArea())
     }
 }
 
@@ -138,6 +220,10 @@ private struct ComposerView: View {
                 .controlSize(.large)
                 .disabled(!canPublish)
             }
+
+            Label("feed.composer.encrypted", systemImage: "lock.fill")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
         .card()
         .onChange(of: pickerItem) { _, newItem in
@@ -189,13 +275,12 @@ private struct ComposerView: View {
 // MARK: - Post card
 
 private struct PostCard: View {
-    let post: Post
-    let authorName: String
-    let imageURL: URL?
-    let canDelete: Bool
+    let post: FeedPost
+    let model: FeedModel
     let onDelete: () -> Void
 
     var body: some View {
+        let authorName = model.authorName(for: post)
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 12) {
                 InitialsAvatar(name: authorName)
@@ -203,13 +288,13 @@ private struct PostCard: View {
                     Text(authorName)
                         .font(.headline)
                     TimelineView(.periodic(from: .now, by: 60)) { context in
-                        Text(RelativeTime.string(for: post.createdAt, now: context.date))
+                        Text(RelativeTime.string(for: post.sentAt, now: context.date))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
                 }
                 Spacer(minLength: 0)
-                if canDelete {
+                if model.canDelete(post) {
                     Menu {
                         Button("feed.delete.confirm", systemImage: "trash", role: .destructive, action: onDelete)
                     } label: {
@@ -222,15 +307,15 @@ private struct PostCard: View {
                 }
             }
 
-            if !post.body.isEmpty {
-                Text(post.body)
+            if !post.payload.body.isEmpty {
+                Text(post.payload.body)
                     .font(.body)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if post.imagePath != nil {
-                PostImage(url: imageURL)
+            if let full = post.payload.fullImage {
+                EncryptedPhoto(post: post, full: full, thumbnail: post.payload.thumbnail, model: model)
             }
         }
         .card()
@@ -238,44 +323,54 @@ private struct PostCard: View {
     }
 }
 
-private struct PostImage: View {
-    let url: URL?
+/// Shows the decrypted thumbnail first, then the full photo.
+private struct EncryptedPhoto: View {
+    let post: FeedPost
+    let full: PostPayload.Attachment
+    let thumbnail: PostPayload.Attachment?
+    let model: FeedModel
+
+    @State private var image: UIImage?
+    @State private var failed = false
 
     var body: some View {
         Group {
-            if let url {
-                AsyncImage(url: url, transaction: Transaction(animation: .easeInOut)) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .scaledToFit()
-                    case .failure:
-                        placeholder(systemImage: "photo.badge.exclamationmark")
-                    default:
-                        placeholder(systemImage: nil)
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                ZStack {
+                    Rectangle().fill(Color.secondary.opacity(0.12))
+                    if failed {
+                        Image(systemName: "photo.badge.exclamationmark")
+                            .font(.largeTitle)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ProgressView()
                     }
                 }
-            } else {
-                placeholder(systemImage: nil)
+                .aspectRatio(aspectRatio, contentMode: .fit)
+                .frame(maxHeight: 400)
             }
         }
         .frame(maxWidth: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityLabel(Text("feed.post.photo"))
-    }
-
-    private func placeholder(systemImage: String?) -> some View {
-        ZStack {
-            Rectangle().fill(Color.secondary.opacity(0.12))
-            if let systemImage {
-                Image(systemName: systemImage)
-                    .font(.largeTitle)
-                    .foregroundStyle(.secondary)
-            } else {
-                ProgressView()
+        .task(id: full.path) {
+            if let thumbnail, let small = await model.image(for: thumbnail, in: post) {
+                image = small
+            }
+            if let large = await model.image(for: full, in: post) {
+                image = large
+            } else if image == nil {
+                failed = true
             }
         }
-        .frame(height: 220)
+    }
+
+    private var aspectRatio: CGFloat {
+        guard full.width > 0, full.height > 0 else { return 4 / 3 }
+        return CGFloat(full.width) / CGFloat(full.height)
     }
 }

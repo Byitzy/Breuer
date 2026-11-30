@@ -21,6 +21,8 @@ final class AppModel {
     private(set) var profile: Profile?
     private(set) var memberships: [Membership] = []
     private(set) var selectedFamilyId: UUID?
+    /// End-to-end encryption for the signed-in person on this device.
+    private(set) var secure: SecureModel?
 
     let repository: Repository
     @ObservationIgnored private let defaults: UserDefaults
@@ -67,9 +69,31 @@ final class AppModel {
         if !alreadyLoaded {
             await reload()
         }
+        await startSecure(for: user.id)
+    }
+
+    /// After a failure to open the encrypted store or start device setup.
+    func retrySecure() async {
+        guard let userId else { return }
+        secure = nil
+        await startSecure(for: userId)
+    }
+
+    /// Device setup (docs/CLIENT-PROTOCOL.md, section 1) runs once per
+    /// signed-in person; the feed and Devices screens use the result.
+    private func startSecure(for userId: UUID) async {
+        guard secure?.userId != userId else { return }
+        do {
+            let model = try SecureModel(client: client, userId: userId)
+            secure = model
+            await model.start()
+        } catch {
+            secure = nil
+        }
     }
 
     private func didSignOut() {
+        secure = nil
         userId = nil
         email = nil
         profile = nil
@@ -79,6 +103,7 @@ final class AppModel {
     }
 
     func signOut() async {
+        await secure?.flushBackup()
         do {
             try await client.auth.signOut()
         } catch {

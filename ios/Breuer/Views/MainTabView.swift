@@ -30,12 +30,21 @@ struct MainTabView: View {
     private func tabs(for membership: Membership) -> some View {
         TabView(selection: $selection) {
             NavigationStack {
-                FeedView(model: FeedModel(
-                    repository: app.repository,
-                    familyId: membership.family.id,
-                    currentUserId: app.userId,
-                    role: membership.role
-                ))
+                Group {
+                    if let secure = app.secure {
+                        FeedView(model: FeedModel(
+                            repository: app.repository,
+                            secure: secure,
+                            familyId: membership.family.id,
+                            currentUserId: app.userId,
+                            role: membership.role
+                        ))
+                    } else {
+                        SecureFailedView(message: String(localized: "secure.error.notReady")) {
+                            Task { await app.retrySecure() }
+                        }
+                    }
+                }
                 .navigationTitle(membership.family.name)
                 .toolbar { switcherItem }
             }

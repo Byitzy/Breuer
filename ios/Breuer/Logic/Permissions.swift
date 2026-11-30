@@ -18,7 +18,7 @@ enum Permissions {
         role == .admin
     }
 
-    /// "posts: author or admin deletes"
+    /// "mls messages: sender or family admin deletes application messages"
     static func canDeletePost(authorId: UUID, currentUserId: UUID?, role: MemberRole?) -> Bool {
         guard let currentUserId else { return false }
         return authorId == currentUserId || role == .admin

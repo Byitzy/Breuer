@@ -3,12 +3,12 @@ import Supabase
 
 /// All reads and writes against the Supabase backend contract
 /// (tables + RPCs in supabase/migrations). Stateless and Sendable.
+/// The encrypted feed lives in `SupabaseSecureServer`; the plaintext `posts`
+/// table and `family-media` bucket are no longer used.
 struct Repository: Sendable {
     let client: SupabaseClient
 
-    static let mediaBucket = "family-media"
     static let pageSize = 30
-    static let signedURLLifetime = 3600 // 1 hour
 
     // MARK: Profiles
 
@@ -102,86 +102,6 @@ struct Repository: Sendable {
                 if lhs.role != rhs.role { return lhs.role.sortOrder < rhs.role.sortOrder }
                 return lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName) == .orderedAscending
             }
-    }
-
-    // MARK: Posts
-
-    /// Newest first. Pass the oldest loaded post's date as `before` for the next page.
-    func posts(familyId: UUID, before: Date?, limit: Int = Repository.pageSize) async throws -> [Post] {
-        var query = client.from("posts")
-            .select("id, family_id, author_id, body, image_path, created_at")
-            .eq("family_id", value: familyId)
-        if let before {
-            query = query.lt("created_at", value: before)
-        }
-        return try await query
-            .order("created_at", ascending: false)
-            .limit(limit)
-            .execute()
-            .value
-    }
-
-    func post(id: UUID) async throws -> Post {
-        try await client.from("posts")
-            .select("id, family_id, author_id, body, image_path, created_at")
-            .eq("id", value: id)
-            .single()
-            .execute()
-            .value
-    }
-
-    /// Uploads the (already downscaled) JPEG, then inserts the post row.
-    func createPost(familyId: UUID, body: String, jpeg: Data?) async throws -> Post {
-        var imagePath: String?
-        if let jpeg {
-            let path = ImageSizing.postImagePath(familyId: familyId)
-            _ = try await client.storage
-                .from(Self.mediaBucket)
-                .upload(path, data: jpeg, options: FileOptions(contentType: "image/jpeg"))
-            imagePath = path
-        }
-
-        do {
-            return try await client.from("posts")
-                .insert(NewPost(familyId: familyId, body: body, imagePath: imagePath), returning: .representation)
-                .select("id, family_id, author_id, body, image_path, created_at")
-                .single()
-                .execute()
-                .value
-        } catch {
-            if let imagePath {
-                _ = try? await client.storage.from(Self.mediaBucket).remove(paths: [imagePath])
-            }
-            throw error
-        }
-    }
-
-    func deletePost(_ post: Post) async throws {
-        try await client.from("posts")
-            .delete(returning: .minimal)
-            .eq("id", value: post.id)
-            .execute()
-        // Storage only lets the uploader delete the object; ignore failures
-        // (e.g. an admin removing someone else's post).
-        if let path = post.imagePath {
-            _ = try? await client.storage.from(Self.mediaBucket).remove(paths: [path])
-        }
-    }
-
-    /// Signed URLs (1 hour) for private images, keyed by storage path.
-    func signedURLs(for paths: [String]) async throws -> [String: URL] {
-        let unique = Array(Set(paths))
-        guard !unique.isEmpty else { return [:] }
-        let results: [SignedURLResult] = try await client.storage
-            .from(Self.mediaBucket)
-            .createSignedURLs(paths: unique, expiresIn: Self.signedURLLifetime)
-        var urls: [String: URL] = [:]
-        for result in results {
-            if let url = result.signedURL {
-                urls[result.path] = url
-            }
-        }
-        return urls
     }
 
     // MARK: Events

@@ -35,6 +35,74 @@
         }
       }
     },
+    "approve.code.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The new device should show exactly this code. If it shows a different one, tap They don't match on the new device."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דער נייער מכשיר דארף ווייזן פונקט דעם זעלבן קאוד. אויב ער ווייזט אן אנדערן, דריקט „זיי שטימען נישט“ אויפן נייעם מכשיר."
+          }
+        }
+      }
+    },
+    "approve.code.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the code"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קוקט איבער דעם קאוד"
+          }
+        }
+      }
+    },
+    "approve.done": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פארטיג"
+          }
+        }
+      }
+    },
+    "approve.scan.instructions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Point the camera at the code on the new device."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ווייזט דעם קאמערע אויפן קאוד אויפן נייעם מכשיר."
+          }
+        }
+      }
+    },
     "calendar.allDay": {
       "extractionState": "manual",
       "localizations": {
@@ -337,6 +405,244 @@
           "stringUnit": {
             "state": "translated",
             "value": "Supabase isn't configured"
+          }
+        }
+      }
+    },
+    "devices.added %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added %@"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "צוגעלייגט %@"
+          }
+        }
+      }
+    },
+    "devices.approve": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approve a new device"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "באשטעטיגן א נייעם מכשיר"
+          }
+        }
+      }
+    },
+    "devices.approve.footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan the code shown on the new phone or computer."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סקענט דעם קאוד וואס ווערט געוויזן אויפן נייעם טעלעפאן אדער קאמפיוטער."
+          }
+        }
+      }
+    },
+    "devices.footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove a device you lost or no longer use. It won't be able to read anything new."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נעמט אראפ א מכשיר וואס איר האט פארלוירן אדער ניצט מער נישט. ער וועט נישט קענען לייענען גארנישט נייעס."
+          }
+        }
+      }
+    },
+    "devices.notApproved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not approved yet"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נאך נישט באשטעטיגט"
+          }
+        }
+      }
+    },
+    "devices.platform.android": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android phone"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אנדראויד טעלעפאן"
+          }
+        }
+      }
+    },
+    "devices.platform.ios": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone or iPad"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אייפאון אדער אייפעד"
+          }
+        }
+      }
+    },
+    "devices.platform.web": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Web browser"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "וועב בראוזער"
+          }
+        }
+      }
+    },
+    "devices.remove": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אראפנעמען"
+          }
+        }
+      }
+    },
+    "devices.remove.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It will be taken out of the encrypted feed and won't be able to read new posts."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ער וועט ארויסגענומען ווערן פון די פארשלאסענע נייעס און וועט נישט קענען לייענען נייע פאסטס."
+          }
+        }
+      }
+    },
+    "devices.remove.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove this device?"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אראפנעמען דעם מכשיר?"
+          }
+        }
+      }
+    },
+    "devices.row.footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The phones and computers that can read your encrypted family feed."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "די טעלעפאנען און קאמפיוטערס וואס קענען לייענען אייער פארשלאסענע משפחה נייעס."
+          }
+        }
+      }
+    },
+    "devices.thisDevice": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דער מכשיר"
+          }
+        }
+      }
+    },
+    "devices.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Devices"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מכשירים"
           }
         }
       }
@@ -1164,6 +1470,23 @@
         }
       }
     },
+    "feed.composer.encrypted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only your family's devices can read this."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נאר אייער משפחה'ס מכשירים קענען דאס לייענען."
+          }
+        }
+      }
+    },
     "feed.composer.loadingPhoto": {
       "extractionState": "manual",
       "localizations": {
@@ -1317,6 +1640,40 @@
         }
       }
     },
+    "feed.identityWarning.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New devices of that person are not added until this is checked."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נייע מכשירים פון יענעם מענטש ווערן נישט צוגעלייגט ביז דאס ווערט איבערגעקוקט."
+          }
+        }
+      }
+    },
+    "feed.identityWarning.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A family member's security key changed"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "א משפחה מיטגליד'ס זיכערהייט־שליסל האט זיך געטוישט"
+          }
+        }
+      }
+    },
     "feed.post.options": {
       "extractionState": "manual",
       "localizations": {
@@ -1347,6 +1704,193 @@
           "stringUnit": {
             "state": "translated",
             "value": "בילד"
+          }
+        }
+      }
+    },
+    "feed.unauthorized.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A device its owner never approved was added. Posting is paused until it is removed."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "א מכשיר וואס זיין בעל הבית האט קיינמאל נישט באשטעטיגט איז צוגעלייגט געווארן. שיקן איז אפגעשטעלט ביז ער ווערט אראפגענומען."
+          }
+        }
+      }
+    },
+    "feed.unauthorized.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unapproved device in the feed"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נישט־באשטעטיגטער מכשיר אין די נייעס"
+          }
+        }
+      }
+    },
+    "feed.waiting.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This phone will be added to the family feed as soon as another family device is online."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דער טעלעפאן וועט צוגעלייגט ווערן צו די משפחה נייעס ווי נאר אן אנדער מכשיר פון דער משפחה איז אנליין."
+          }
+        }
+      }
+    },
+    "feed.waiting.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Almost ready"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כמעט גרייט"
+          }
+        }
+      }
+    },
+    "link.compare.match": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "They match"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "זיי שטימען"
+          }
+        }
+      }
+    },
+    "link.compare.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check that your other device shows exactly this code. If it doesn't, tap They don't match."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קוקט אז אייער אנדער מכשיר ווייזט פונקט דעם זעלבן קאוד. אויב נישט, דריקט „זיי שטימען נישט“."
+          }
+        }
+      }
+    },
+    "link.compare.noMatch": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "They don't match"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "זיי שטימען נישט"
+          }
+        }
+      }
+    },
+    "link.compare.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Do the codes match?"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שטימען די קאודס?"
+          }
+        }
+      }
+    },
+    "link.new.instructions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On your other phone, open Family, then Devices, then Approve a new device, and scan this code."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אויף אייער אנדער טעלעפאן, עפנט משפחה, דערנאך מכשירים, דערנאך באשטעטיגן א נייעם מכשיר, און סקענט דעם קאוד."
+          }
+        }
+      }
+    },
+    "link.new.qrAccessibility": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approval code for this phone"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "באשטעטיגונג־קאוד פאר דעם טעלעפאן"
+          }
+        }
+      }
+    },
+    "link.new.waiting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for approval…"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ווארט אויף באשטעטיגונג…"
           }
         }
       }
@@ -1640,6 +2184,176 @@
         }
       }
     },
+    "recovery.entry.count %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld of 24 words"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld פון 24 ווערטער"
+          }
+        }
+      }
+    },
+    "recovery.entry.field": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recovery code"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "צוריקשטעל־קאוד"
+          }
+        }
+      }
+    },
+    "recovery.entry.header": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your 24 words, in order"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אייערע 24 ווערטער, לויט דער ארדענונג"
+          }
+        }
+      }
+    },
+    "recovery.entry.restore": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "צוריקשטעלן"
+          }
+        }
+      }
+    },
+    "recovery.show.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I wrote it down"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "איך האב עס אויפגעשריבן"
+          }
+        }
+      }
+    },
+    "recovery.show.continue": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ווייטער"
+          }
+        }
+      }
+    },
+    "recovery.show.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write these 24 words on paper, in order, and keep them somewhere safe. With them you can read your family feed on a new phone."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שרייבט אויף די 24 ווערטער אויף א פאפיר, לויט דער ארדענונג, און האלט זיי אויף א זיכערן ארט. מיט זיי קענט איר לייענען אייער משפחה נייעס אויף א נייעם טעלעפאן."
+          }
+        }
+      }
+    },
+    "recovery.show.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your recovery code"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אייער צוריקשטעל־קאוד"
+          }
+        }
+      }
+    },
+    "recovery.show.warning.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Don't take a screenshot or share it. If you lose every device and this code, nobody can bring back your family feed, not even us."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נעמט נישט קיין סקרינשאט און טיילט עס נישט. אויב איר פארלירט אלע מכשירים און דעם קאוד, קען קיינער נישט צוריקברענגען אייער משפחה נייעס, אפילו נישט מיר."
+          }
+        }
+      }
+    },
+    "recovery.show.warning.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is shown only once"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דאס ווערט געוויזן נאר איין מאל"
+          }
+        }
+      }
+    },
     "role.accessibility %@": {
       "extractionState": "manual",
       "localizations": {
@@ -1704,6 +2418,363 @@
           "stringUnit": {
             "state": "translated",
             "value": "קינד"
+          }
+        }
+      }
+    },
+    "scanner.denied.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Breuer to use the camera in Settings to scan the code."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ערלויבט ברויער צו ניצן דעם קאמערע אין סעטינגס כדי צו סקענען דעם קאוד."
+          }
+        }
+      }
+    },
+    "scanner.denied.settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עפענען סעטינגס"
+          }
+        }
+      }
+    },
+    "scanner.denied.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera access is off"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דער קאמערע איז נישט ערלויבט"
+          }
+        }
+      }
+    },
+    "secure.error.cannotRemoveThisDevice": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can't remove the phone you're using. Sign out instead."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "איר קענט נישט אראפנעמען דעם טעלעפאן וואס איר ניצט. גייט ארויס אנשטאט."
+          }
+        }
+      }
+    },
+    "secure.error.conflict": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Someone else made a change at the same time. Please try again."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עמעצער אנדערש האט געטוישט אין דער זעלבער צייט. פרובירט נאכאמאל."
+          }
+        }
+      }
+    },
+    "secure.error.crypto": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Something went wrong with encryption on this phone. Please try again."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עפעס איז נישט געלונגען מיט דער פארשלאסונג אויף דעם טעלעפאן. פרובירט נאכאמאל."
+          }
+        }
+      }
+    },
+    "secure.error.groupUnavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The family feed isn't ready on this phone yet. Please try again in a moment."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "די משפחה נייעס איז נאך נישט גרייט אויף דעם טעלעפאן. פרובירט נאכאמאל אין א מינוט."
+          }
+        }
+      }
+    },
+    "secure.error.linkExpired": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That code has expired. Start again on the new device."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דער קאוד איז שוין אויסגעגאנגען. הייבט אן פון פריש אויפן נייעם מכשיר."
+          }
+        }
+      }
+    },
+    "secure.error.linkNotFound": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That code isn't valid. Start again on the new device and scan its new code."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דער קאוד איז נישט גילטיג. הייבט אן פון פריש אויפן נייעם מכשיר און סקענט זיין נייעם קאוד."
+          }
+        }
+      }
+    },
+    "secure.error.noBackup": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No backup was found for your account. Approve this phone from another device instead."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מיר האבן נישט געטראפן קיין באקאפ פאר אייער חשבון. באשטעטיגט דעם טעלעפאן פון אן אנדער מכשיר אנשטאט."
+          }
+        }
+      }
+    },
+    "secure.error.notReady": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This phone isn't set up for the encrypted feed yet."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דער טעלעפאן איז נאך נישט צוגעגרייט פאר די פארשלאסענע נייעס."
+          }
+        }
+      }
+    },
+    "secure.error.unauthorizedMember": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posting is paused: a device that was never approved was added to the family feed."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שיקן איז אפגעשטעלט: א מכשיר וואס איז קיינמאל נישט באשטעטיגט געווארן איז צוגעלייגט געווארן צו די משפחה נייעס."
+          }
+        }
+      }
+    },
+    "secure.error.wrongPerson": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That code belongs to a different account."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דער קאוד געהערט צו אן אנדער חשבון."
+          }
+        }
+      }
+    },
+    "secure.error.wrongRecoveryCode": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That recovery code doesn't match. Check the 24 words and try again."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דער צוריקשטעל־קאוד שטימט נישט. קוקט איבער די 24 ווערטער און פרובירט נאכאמאל."
+          }
+        }
+      }
+    },
+    "secure.failed.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't set up encryption"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מען האט נישט געקענט צוגרייטן די פארשלאסונג"
+          }
+        }
+      }
+    },
+    "setup.approve.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show a code here and scan it with a phone that's already set up."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ווייזט א קאוד דא און סקענט אים מיט א טעלעפאן וואס איז שוין צוגעגרייט."
+          }
+        }
+      }
+    },
+    "setup.approve.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approve from another device"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "באשטעטיגן פון אן אנדער מכשיר"
+          }
+        }
+      }
+    },
+    "setup.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your family feed is encrypted. To read it here, approve this phone from a device you already use, or enter your recovery code."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אייער משפחה נייעס איז פארשלאסן. כדי עס צו לייענען דא, באשטעטיגט דעם טעלעפאן פון א מכשיר וואס איר ניצט שוין, אדער שרייבט אריין אייער צוריקשטעל־קאוד."
+          }
+        }
+      }
+    },
+    "setup.recovery.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type the 24 words you wrote down when you first set up Breuer."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שרייבט אריין די 24 ווערטער וואס איר האט אויפגעשריבן ווען איר האט צום ערשטן מאל צוגעגרייט ברויער."
+          }
+        }
+      }
+    },
+    "setup.recovery.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use my recovery code"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ניצן מיין צוריקשטעל־קאוד"
+          }
+        }
+      }
+    },
+    "setup.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set up this phone"
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "גרייט צו דעם טעלעפאן"
           }
         }
       }

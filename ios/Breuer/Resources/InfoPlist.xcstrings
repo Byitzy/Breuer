@@ -35,6 +35,23 @@
         }
       }
     },
+    "NSCameraUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Breuer uses the camera to scan the code shown on your new phone or computer."
+          }
+        },
+        "yi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ברויער ניצט דעם קאמערע צו סקענען דעם קאוד וואס ווערט געוויזן אויף אייער נייעם טעלעפאן אדער קאמפיוטער."
+          }
+        }
+      }
+    },
     "NSPhotoLibraryUsageDescription": {
       "extractionState": "manual",
       "localizations": {

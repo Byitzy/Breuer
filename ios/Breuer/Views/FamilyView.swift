@@ -73,6 +73,18 @@ struct FamilyView: View {
                 .disabled(!canSaveName)
             }
 
+            if let secure = app.secure {
+                Section {
+                    NavigationLink {
+                        DevicesView(secure: secure)
+                    } label: {
+                        Label("devices.title", systemImage: "lock.iphone")
+                    }
+                } footer: {
+                    Text("devices.row.footer")
+                }
+            }
+
             Section {
                 Button {
                     if let url = URL(string: UIApplication.openSettingsURLString) {
