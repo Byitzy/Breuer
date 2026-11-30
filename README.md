@@ -13,6 +13,7 @@ backend. Web: https://breuer.center
 | [`docs/SPEC.md`](docs/SPEC.md) | What every client must do | — |
 | [`docs/ENCRYPTION.md`](docs/ENCRYPTION.md) | End-to-end encryption, messaging, joint events | — |
 | [`docs/EMAIL.md`](docs/EMAIL.md) | Email through Resend: setup and templates | — |
+| [`docs/CLIENT-PROTOCOL.md`](docs/CLIENT-PROTOCOL.md) | Exact rules the apps follow for encrypted groups | — |
 
 ## Getting started
 
