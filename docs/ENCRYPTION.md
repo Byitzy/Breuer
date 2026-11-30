@@ -31,8 +31,18 @@ family's inside joke: in a big family it is easy to forget the current fights).
   | Me and them | the author and that person | an MLS group of the two people's devices |
   | Whole family | everyone in the family | the family's MLS group |
   | People I'm on good terms with | everyone the author has marked "good" | an MLS group the author's devices keep in step with that list |
-- The server never sees statuses, notes or who is on whose list; it stores
-  only ciphertext and the chosen audience group.
+- The server never sees statuses or notes; it stores only ciphertext and the
+  chosen audience group.
+- **What each visibility choice reveals about the audience itself** (the
+  contents always stay encrypted):
+  - *Only me*: nothing; no group is involved.
+  - *Me and them*: the server, and that person, know the two of you share an
+    entry.
+  - *Whole family*: nothing beyond the family membership already known.
+  - *People I'm on good terms with*: this list **is** the audience, so the
+    server knows who is on it, and **everyone on it can see who else is on
+    it** (members of an encrypted group always know each other). The app must
+    say this plainly when someone picks this option.
 - Nobody is notified when an entry about them is created or changed, unless
   the author chose a visibility that includes them.
 
@@ -183,6 +193,14 @@ see content.
    for anything calling itself end-to-end encrypted.
 
 ## Honest limits
+
+- Device names (for example "Ana's iPhone") and their platform are visible to
+  people who share a group with that person, including the other family in a
+  joint event.
+- When an encrypted message is deleted, other members' apps may briefly see
+  that something with that id was removed (never its content).
+- A member of a group could use up another device's stock of one-time keys;
+  the device then falls back to a reusable key until it uploads more.
 
 - If someone loses every device **and** the recovery code, their history is
   gone. No one, including us, can restore it. That is what end-to-end means.

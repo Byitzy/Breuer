@@ -2,6 +2,6 @@
   "name": "breuer-supabase-tests",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node rls.test.mjs" },
+  "scripts": { "test": "node rls.test.mjs && node e2ee.test.mjs" },
   "devDependencies": { "@electric-sql/pglite": "0.3.16" }
 }
